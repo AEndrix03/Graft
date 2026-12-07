@@ -130,6 +130,8 @@ mg_err_t mg_dispatch(mg_ctx_t *ctx, const void *req_payload, size_t req_len,
         case MG_OP_MAINTAIN_RESOLVE:    herr = mg_op_maintain_resolve   (ctx, args, &body); break;
         case MG_OP_MAINTAIN_LOG:        herr = mg_op_maintain_log       (ctx, args, &body); break;
         case MG_OP_MAINTAIN_STATUS:     herr = mg_op_maintain_status    (ctx, args, &body); break;
+        case MG_OP_ABOUT:       herr = mg_op_about      (ctx, args, &body); break;
+        case MG_OP_GAPS:        herr = mg_op_gaps       (ctx, args, &body); break;
         default:                herr = MG_ERR_INVALID_ARG;                  break;
     }
 

@@ -1,5 +1,6 @@
 #include "graft/ops.h"
 #include "graft/maintain.h"
+#include "graft/recall.h"
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -504,6 +505,18 @@ mg_err_t mg_op_insert(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result) 
                                             has_supersedes ? (const mg_node_id_t *)&supersedes_id : NULL,
                                             sources, n_sources);
   if (err == MG_OK) {
+    /* Recall by context: the note's exact keys and the project it was
+     * written in. Both are derived data, so a failure here must not fail an
+     * insert that is already committed: the next sync catches up. */
+    mpack_node_t proj = mpack_node_map_cstr_optional(args, "project");
+    if (!mpack_node_is_missing(proj) && mpack_node_type(proj) == mpack_type_str) {
+      char *project = mpack_node_cstr_alloc(proj, 4096);
+      if (project) {
+        (void)mg_storage_scope_set(ctx->storage, node.id, project);
+        free(project);
+      }
+    }
+    (void)mg_storage_anchors_sync(ctx->storage, NULL);
     write_insert_result(result, ctx->storage, node.id, n_kw_edges, n_sem_edges, false, n_sources,
                         MG_NODE_ACTIVE, NULL, similar, n_similar);
   } else if (err == MG_ERR_DUPLICATE &&

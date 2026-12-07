@@ -44,6 +44,7 @@ typedef struct {
   int   rrf_k_const;
   float lexical_weight;         /* RRF weight of each BM25 list; the vector list weighs 1 */
   int   query_fallback_top_k;   /* cap on results returned in query MISS fallback_retrieve */
+  float anchor_weight;          /* RRF weight of the exact-key list (identifiers, paths, flags in the query); 0 = off */
 
   /* rerank — second-stage reranker over RRF output */
   bool  rerank_enabled;         /* default false; when false retrieve output is RRF-ordered */

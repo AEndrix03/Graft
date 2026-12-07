@@ -22,6 +22,7 @@
 #include "graft/error.h"
 #include "graft/rerank.h"
 #include "graft/verify.h"
+#include "graft/recall.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -29,10 +30,12 @@
 #include <stdint.h>
 
 #define MG_RETRIEVE_PER_LIST_K   50
-#define MG_RETRIEVE_MAX_CAND    (3 * MG_RETRIEVE_PER_LIST_K)
+#define MG_RETRIEVE_MAX_CAND    (4 * MG_RETRIEVE_PER_LIST_K)
 #define MG_RETRIEVE_MAX_TOP_K    256
 #define MG_RETRIEVE_MAX_KW_PER   32
 #define MG_RETRIEVE_MAX_DISTINCT_KW 256
+/* a key carried by more notes than this is a topic, not a pointer */
+#define MG_RETRIEVE_ANCHOR_MAX_DF 8
 
 typedef struct {
     mg_node_id_t id;
@@ -166,11 +169,37 @@ mg_err_t mg_retrieve_run_rrf(mg_ctx_t *ctx,
         if (e != MG_OK) { n_det = 0; }
     }
 
+    /* Exact keys in the question (a file name, a symbol, a flag, an error
+     * code): the notes that carry them, by indexed equality. Most questions
+     * have none and this list is then empty and free; when one is there, it
+     * names the note far better than any similarity does. */
+    mg_node_score_t r_anc[MG_RETRIEVE_PER_LIST_K];
+    int n_anc = 0;
+    const float anc_w = ctx->config->anchor_weight > 0.0f ? ctx->config->anchor_weight : 0.0f;
+    if (anc_w > 0.0f) {
+        mg_anchor_list_t keys = {0};
+        if (mg_anchors_from_text(text, &keys) == 0 && keys.n > 0u) {
+            mg_anchor_hit_t hits[MG_RETRIEVE_PER_LIST_K];
+            if (mg_storage_anchor_lookup(ctx->storage, (const char *const *)keys.items, keys.n,
+                                         NULL, MG_RETRIEVE_ANCHOR_MAX_DF, hits,
+                                         MG_RETRIEVE_PER_LIST_K, &n_anc) == MG_OK) {
+                for (int i = 0; i < n_anc; i++) {
+                    memcpy(r_anc[i].id, hits[i].id, MG_NODE_ID_BYTES);
+                    r_anc[i].score = hits[i].score;
+                }
+            } else {
+                n_anc = 0;
+            }
+        }
+        mg_anchor_list_free(&keys);
+    }
+
     mg_cand_t cands[MG_RETRIEVE_MAX_CAND];
     int n_cands = 0;
     apply_rrf(cands, &n_cands, r_vec, n_vec, k_const, 1.0f);
     apply_rrf(cands, &n_cands, r_sum, n_sum, k_const, lex_w);
     apply_rrf(cands, &n_cands, r_det, n_det, k_const, lex_w);
+    apply_rrf(cands, &n_cands, r_anc, n_anc, k_const, anc_w);
 
     qsort(cands, (size_t)n_cands, sizeof(cands[0]), cmp_cand_rrf_desc);
 

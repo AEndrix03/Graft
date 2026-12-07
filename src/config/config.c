@@ -70,6 +70,7 @@ void mg_config_defaults(mg_config_t *cfg) {
   cfg->rrf_k_const = 60;
   cfg->lexical_weight = 0.1f;
   cfg->query_fallback_top_k = 5;
+  cfg->anchor_weight = 0.5f;
   cfg->rerank_enabled = false;
   cfg->rerank_top_k = 25;
   cfg->rerank_w_vec = 0.30f;
@@ -256,6 +257,7 @@ static mg_err_t mg_config_apply(mg_config_t *cfg,
     if (strcmp(key, "rrf_k_const") == 0 && mg_parse_int(value, &cfg->rrf_k_const)) return MG_OK;
     if (strcmp(key, "lexical_weight") == 0 && mg_parse_float(value, &cfg->lexical_weight)) return MG_OK;
     if (strcmp(key, "query_fallback_top_k") == 0 && mg_parse_int(value, &cfg->query_fallback_top_k)) return MG_OK;
+    if (strcmp(key, "anchor_weight") == 0 && mg_parse_float(value, &cfg->anchor_weight)) return MG_OK;
   } else if (strcmp(section, "rerank") == 0) {
     if (strcmp(key, "enabled") == 0 && mg_parse_bool(value, &b)) {
       cfg->rerank_enabled = b;
