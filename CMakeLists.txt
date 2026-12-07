@@ -145,6 +145,7 @@ add_library(graft_cli STATIC
   src/cli/maintain.c
   src/cli/status.c
   src/cli/hook.c
+  src/cli/hook_tool.c
   src/cli/usage_log.c
   src/cli/profile.c
   src/cli/setup.c
@@ -294,7 +295,7 @@ if(GRAFT_BUILD_TESTS)
   set_tests_properties(cli_rejects_unknown_status_option PROPERTIES
     PASS_REGULAR_EXPRESSION "unknown option or missing value: '--bogus'")
   set_tests_properties(cli_rejects_unknown_hook_event PROPERTIES
-    PASS_REGULAR_EXPRESSION "usage: graft hook <session-start\\|prompt>")
+    PASS_REGULAR_EXPRESSION "usage: graft hook <session-start\\|prompt\\|tool>")
   set_tests_properties(cli_status_without_daemon PROPERTIES
     ENVIRONMENT "GRAFT_HOME=${CMAKE_BINARY_DIR}/cli_status_home;GRAFT_DB_PATH=${CMAKE_BINARY_DIR}/cli_status_test.db;GRAFT_SOCKET=${CMAKE_BINARY_DIR}/cli_status_no_daemon.sock"
     PASS_REGULAR_EXPRESSION "\"maintenance\": null")
