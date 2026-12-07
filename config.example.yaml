@@ -121,6 +121,21 @@ verification:
   # overlap as a sanity check without blocking truly cross-language hits.
   sem_strong_lex_margin: 0.015
 
+  # [quality] Which rule decides the hit level of `query`.
+  #   legacy (default): the absolute thresholds above.
+  #   margin: how far the best candidate stands out from the other candidates
+  #     (s_vec - mean(s_vec of the others) + margin_lex_weight * s_lex). On a
+  #     real graph the cosine to an unrelated note is already ~0.68, so
+  #     absolute thresholds answer unanswerable questions; the margin does not.
+  #     Measured: precision of a STRONG hit 0.75 -> 0.88, STRONG on
+  #     unanswerable questions 75% -> 30%, right STRONG hits 73% -> 65% (+7%
+  #     as WEAK). No extra model call. See docs/retrieval/README.md.
+  # gate: margin
+  # margin_strong_min: 0.093
+  # margin_weak_min: 0.069
+  # margin_lex_weight: 0.5
+  # margin_select_lex_weight: 0.3
+
   # [quality] Alternative gate that decides STRONG/WEAK/NONE from the fused
   # rerank score instead of the boolean lex/sem rules above. When true, the
   # rerank weights (rerank.w_vec/w_lex/w_ce/w_nli) are reused to compute a
@@ -199,6 +214,12 @@ retrieval:
   # lexical lists off (vector-only retrieval). 0.1 was chosen on the bench
   # dev set; see bench/results/2026-10-06-lexical-weight.
   lexical_weight: 0.1
+
+  # [quality] RRF weight of the exact-key list: notes that name a file, a
+  # symbol, a --flag or an error code that the query names too. The list is
+  # empty for a query that names nothing, so plain questions are unaffected.
+  # [range] 0..1. 0 turns it off.
+  anchor_weight: 0.5
 
   # [perf] Cap on the secondary "fallback_retrieve" pass that fires when a
   # cache-MISS query needs to surface SOMETHING. [range] 1..top_k. Kept low to

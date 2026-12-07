@@ -70,6 +70,38 @@ Why not stricter STRONG thresholds? [`bench/`](../../bench/) tried raising them 
 
 `graft query --explain` lists every candidate the verifier scored, with its vector rank and signals, to see why a question got the answer it did.
 
+### The margin gate (opt-in)
+
+```yaml
+verification:
+  gate: margin        # default: legacy (the rules above)
+```
+
+An absolute cosine says little on a real graph. On a 1,300-note graph the cosine between a question and an **unrelated** note already sits around 0.68, and the first candidate's median is 0.77: the `0.75` STRONG floor is inside the noise, so an unanswerable question often gets a confident answer. What separates a right answer from a wrong one is not how high the first candidate scores but **how far it stands out from the others**.
+
+With `gate: margin`, among the candidates the verifier scored (top 10):
+
+```text
+pick   j      = argmax( s_vec + 0.3 * s_lex )
+margin        = s_vec[j] - mean(s_vec of the other candidates) + 0.5 * s_lex[j]
+STRONG  if margin >= 0.093     (verification.margin_strong_min)
+WEAK    if margin >= 0.069     (verification.margin_weak_min)
+MISS    otherwise
+```
+
+It costs nothing: the same signals, one subtraction, no model call. With fewer than 4 scored candidates there is no population to stand out from, and the legacy rules decide. The `signals` map gains `s_margin`.
+
+Measured on a copy of a real graph plus the bench corpus (1,409 notes, held-out questions; thresholds chosen on the dev half):
+
+| | legacy | margin |
+| --- | --- | --- |
+| Right note returned as STRONG | 73% | 65% (+7% as WEAK) |
+| Wrong note returned as STRONG | 38 | 14 |
+| Precision of a STRONG hit | 0.75 | 0.88 |
+| Unanswerable questions answered STRONG | 75% | 30% |
+
+It is opt-in because it trades some STRONG hits for WEAK ones, and the note on stricter thresholds above showed that trade can lose end to end when a WEAK hit carries nothing. The prompt hook now injects the title of a WEAK hit, which is what makes the trade worth trying; the default stays `legacy` until the end-to-end bench confirms it.
+
 ### What you actually get back
 
 **STRONG** — agent can quote the body:
@@ -130,19 +162,22 @@ embed(q)
 R_vec      = vector_topk(50)           (cosine on title embedding)
 R_bm25_t   = fts5_search(50, title)    (BM25 over title only, any query word)
 R_bm25_b   = fts5_search(50, body)     (BM25 over body only, any query word)
+R_anchor   = anchor_lookup(50)         (notes naming a file / symbol / flag / code that the query names)
    │
    ▼
 for each list L_i and each candidate c at rank r (1-indexed):
-    rrf[c] += w_i / (k_const + r)      (w_vec = 1, w_bm25 = retrieval.lexical_weight = 0.1)
+    rrf[c] += w_i / (k_const + r)      (w_vec = 1, w_bm25 = retrieval.lexical_weight = 0.1,
+                                        w_anchor = retrieval.anchor_weight = 0.5)
 
 return top-K of rrf  (default K = retrieval.top_k = 25)
 ```
 
-Why three lists, not two:
+Why these lists:
 
 - **`R_vec`** catches paraphrases. ("HikariCP pool exhaustion" finds "connection pool starvation".)
 - **`R_bm25_t`** catches exact phrasing in the **retrieval anchor**. A title-level hit is a much stronger signal than a body-level hit.
 - **`R_bm25_b`** catches incidental keyword overlap in the prose. Lower-confidence than the title, but recovers cases where the body uses different wording from the title.
+- **`R_anchor`** catches exact names. When the query contains a file path, an identifier (`snake_case`, `camelCase`), a `--flag` or an error code, the notes that contain the same key vote here. The list is empty for a query with no such token, so plain-language questions are unaffected. A key carried by more than 8 notes is ignored (it is a product name, not a pointer). On the 1,409-note evaluation graph: recall@1 0.760 → 0.773, MRR@10 0.830 → 0.838 over 304 held-out questions, most of which name nothing; the gain is on the ones that do. `graft about` queries this index alone (see [CLI → about](../cli/README.md#about)).
 
 Why the BM25 lists match **any** query word and vote at a tenth of the vector list:
 
@@ -152,7 +187,7 @@ Why the BM25 lists match **any** query word and vote at a tenth of the vector li
 Score arithmetic:
 
 - `k_const = 60` (config `retrieval.rrf_k_const`) — the standard RRF constant.
-- Theoretical max per node: `(1 + 2 × 0.1) / (60 + 1) ≈ 0.0197` (rank-1 in all three at the default weight); a vector-only rank 1 scores `1/61 ≈ 0.0164`.
+- Theoretical max per node: `(1 + 2 × 0.1 + 0.5) / (60 + 1) ≈ 0.0279` (rank-1 in all four at the default weights); a vector-only rank 1 scores `1/61 ≈ 0.0164`.
 - Scores are only comparable within one response: they rank, they do not measure confidence. Use `query` for a gated answer.
 
 `distinct_keywords` is a flat list of every keyword present on the returned nodes. Useful for the viewer's keyword chips and for the agent's `/recall` follow-ups.

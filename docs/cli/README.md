@@ -25,6 +25,8 @@ Exit codes:
 - [`query`](#query)
 - [`retrieve`](#retrieve)
 - [`explore`](#explore)
+- [`about`](#about)       (notes that mention a file, symbol, flag or error code: exact keys, no embedding)
+- [`gaps`](#gaps)         (places looked up by name where no note answered)
 - [`get`](#get)
 - [`delete`](#delete)
 - [`classify`](#classify)
@@ -34,7 +36,7 @@ Exit codes:
 - [`project`](#project)     (bootstrap coverage state: `status`, `mark`, `reset`; CLI-only)
 - [`maintain`](#maintain)   (autonomous maintenance: `status`, `scan`, `resolve`, `apply-safe`, `log`)
 - [`status`](#status-1)     (one-call housekeeping state for agents; never starts the daemon)
-- [`hook`](#hook)         (the Claude Code plugin hooks: `session-start`, `prompt`)
+- [`hook`](#hook)         (the Claude Code plugin hooks: `session-start`, `prompt`, `tool`)
 - [`analytics`](#analytics) (CLI-only — never touches the daemon)
 - [`profile`](#profile)   (CLI-only)
 - [`setup`](#setup)       (CLI-only)
@@ -170,6 +172,61 @@ Defaults from config (`explore.*`):
 | `beam`          | 4 |
 | `decay_gamma`   | 0.85 |
 | `alpha`         | 0.5 |
+
+---
+
+## about
+
+```text
+graft about [KEY]... [--file PATH]... [--text T] [--root DIR] [--top-k N] [--note-gap]
+```
+
+The notes that mention exactly this file, symbol, flag or error code. It is an indexed equality match on the **anchors** graft extracts from every note when it is written (see [insert → anchors](../insert/README.md#anchors)): no embedding, no threshold, about 30 ms including process start. Where `query` answers "is there a note close to this question", `about` answers "which notes name this thing".
+
+```bash
+graft about mg_verify_score                 # a symbol
+graft about --file src/verify/verify.c      # a file: full path, its suffixes and its base name
+graft about mg_verify_score query.c         # several keys: notes matching more of them rank first
+graft about --text "test_verify.exe failed with 0xc0000139"   # keys extracted from free text (an error message)
+```
+
+```json
+{
+  "results": [
+    { "id_hex": "01a0ac5b…", "title": "Windows ctest 0xc0000139 in Graft: fixed via ENVIRONMENT_MODIFICATION in CMake",
+      "state": "active", "score": 1.0, "matched": "0xc0000139" }
+  ],
+  "keys": ["0xc0000139"]
+}
+```
+
+- A key is matched lowercase and whole: `verify` does not match `mg_verify_score`. `matched` is the strongest key the note answered for, `keys` what was looked up.
+- A positional key cannot start with `-`; look up a flag through `--text "--explain"`.
+- A key carried by too many notes (more than 25) says nothing and is ignored, so a common name cannot flood the result.
+- A note written with `--source file:<path>` answers for that file even when its text never names it, and ranks above notes that only mention the file.
+- Inside a git repository, notes of the same project rank higher and notes scoped to another project lower. `--root DIR` picks the project of another directory.
+- `score` ranks within one answer only. There is no hit level: a match by name is exact, but it is not proof that the note is still true. Read it with `graft get`.
+- `--note-gap` (one key or one `--file`, no `--text`): when nothing matches, the miss is counted in the [gap ledger](#gaps) and returned as `"gap": {"key": ..., "misses": N}`.
+
+`retrieve` uses the same index: keys found in the query text vote as a fourth list (see [retrieval](../retrieval/README.md)).
+
+---
+
+## gaps
+
+```text
+graft gaps [--all] [--root DIR] [--limit N]
+graft gaps dismiss KEY
+```
+
+The places of this project that were looked up by name and had no note: files an agent edited (recorded by the Claude Code [tool hook](#hook)) and keys asked with `about --note-gap`. Most missed first.
+
+```json
+{ "gaps": [ { "project": "github.com/Owner/Repo", "kind": "file", "key": "src/cli/hook.c",
+              "misses": 3, "first_ts": 1796685921000, "last_ts": 1796771000000 } ] }
+```
+
+A gap needs no bookkeeping: it stops being listed as soon as a live note matches its key (a note that names the file, or one saved with `--source file:<path>`). `dismiss KEY` removes one that is not worth a note. `--all` lists every project in the profile; the default is the project of the working directory (or of `--root`).
 
 ---
 
@@ -534,14 +591,21 @@ A directory that is not inside a git checkout is never offered a bootstrap (a ho
 ```text
 graft hook session-start     # reads the SessionStart JSON on stdin
 graft hook prompt            # reads the UserPromptSubmit JSON on stdin
+graft hook tool              # reads the PreToolUse / PostToolUse / PostToolUseFailure JSON on stdin
 ```
 
 The commands behind the Claude Code plugin hooks (`plugins/graft/hooks/hooks.json`). Each reads the hook's JSON on stdin and prints either nothing or one `{"hookSpecificOutput": {"hookEventName": ..., "additionalContext": ...}}` object:
 
 - `session-start`: the `status` logic for the JSON's `cwd` (falling back to the working directory); when `next` is not empty, one line listing the steps.
-- `prompt`: skips slash commands, `!` / `#` prompts and prompts under 3 words or 12 characters; otherwise sends the first 1000 bytes of the prompt as a `query`, and on a `STRONG` hit only injects the note's id, title and the first 800 bytes of its body.
+- `prompt`: skips slash commands, `!` / `#` prompts and prompts under 3 words or 12 characters; otherwise sends the opening of the prompt as a `query` (all of it up to 400 bytes, else cut at the last sentence end before that), and injects the note's id, title and the first 800 bytes of its body on a `STRONG` hit, or one line with id and title on a `WEAK` one.
+- `tool`: recall by what the agent is doing, with [`about`](#about) lookups (no embedding, about 30 ms a call):
+  - `PreToolUse` of `Read`, `Edit`, `Write`, `MultiEdit`, `NotebookEdit`: the titles of up to 3 notes that mention the file, each note once per session and each file once per session. On an edit of a file no note covers, the miss is counted in the [gap ledger](#gaps); from the second miss on, one reminder to save what the work turns up (at most 2 such reminders per session).
+  - `PostToolUseFailure` of `Bash`: the titles of the notes that mention a file, symbol or error code found in the error text.
+  - `PostToolUse` of `Bash`: when a command that failed earlier in the session succeeds, one reminder (once per command) to save the symptom, cause and fix.
 
-Neither starts the daemon. Any run-time failure (no daemon, malformed input, an older daemon) prints nothing and exits `0`; only an unknown event name exits `2`. `GRAFT_HOOKS=0` (or `off`, `false`, `no`) turns both off, `GRAFT_HOOK_PROMPT=0` only `prompt`.
+  What a session was already told lives in `<GRAFT_HOME>/sessions/<session_id>.tsv`, deleted after 7 days. It holds note ids, relative file paths and the first two words of failed commands, nothing else.
+
+None starts the daemon, blocks a tool call or changes its input. Any run-time failure (no daemon, malformed input, an older daemon) prints nothing and exits `0`; only an unknown event name exits `2`. `GRAFT_HOOKS=0` (or `off`, `false`, `no`) turns all off, `GRAFT_HOOK_PROMPT=0` only `prompt`, `GRAFT_HOOK_TOOL=0` only `tool`.
 
 ---
 
@@ -680,6 +744,7 @@ Read by the CLI:
 | `GRAFT_USAGE_LOG` | `$GRAFT_HOME/usage.jsonl` | Override the usage log path. |
 | `GRAFT_HOOKS` | _(on)_ | `0` / `off` / `false` / `no`: `graft hook` prints nothing (turns off the Claude Code plugin hooks). |
 | `GRAFT_HOOK_PROMPT` | _(on)_ | Same, for `graft hook prompt` only. |
+| `GRAFT_HOOK_TOOL` | _(on)_ | Same, for `graft hook tool` only. |
 | `GRAFT_AUTO_UPDATE` | _(on)_ | `0` / `off` / `false` / `no`: no background update check (see [upgrade](#upgrade)). |
 
 The full list lives in [`configuration/`](../configuration/).

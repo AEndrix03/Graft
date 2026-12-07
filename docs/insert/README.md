@@ -108,10 +108,30 @@ End-to-end, here is what the daemon does when it receives an `insert` request (`
               INSERT edges (kind=SUPERSEDES, src=new, dst=old)
        8f. COMMIT
 9.  record similarity_samples (one row per edge candidate, kind=0)
+9b. index the note's anchors and its project  (node_anchors, node_scope; see below)
 10. return { id_hex, n_kw_edges, n_sem_edges, duplicate=false }
 ```
 
 Every step happens inside the daemon. The CLI sees a single request / response.
+
+### Anchors
+
+After the commit, graft reads the title and body once more and stores every **exact name** it finds as a lowercase key in `node_anchors` (`src/common/anchor.c`):
+
+| Found in the text | Stored key(s) |
+| --- | --- |
+| `src/verify/verify.c`, `src\verify\verify.c:120` | `src/verify/verify.c`, `verify.c` |
+| `CMakeLists.txt` (a name with a known file extension) | `cmakelists.txt` |
+| `mg_verify_score`, `handleSubmit`, `UserRepository`, `mg_op_about(args)` | the identifier |
+| `verification.cross_encoder_enabled` | the dotted name and its last member |
+| `--explain`, `--top-k=5` | `--explain`, `--top-k` |
+| `0xC0000139` | `0xc0000139` |
+| `@Transactional` | `@transactional` |
+| a single word between backticks | that word |
+
+Ordinary words are not keys, however they are capitalised, and neither are URLs, version numbers or `and/or`. A plain word becomes a key only when the author marks it as a name with backticks. That is why the skills ask for exact names in backticks: the note is then found by `graft about` and by the Claude Code tool hook the moment a later session opens that file or hits that error, with no search. At most 64 keys per note, 96 characters per key.
+
+Inside a git repository the CLI also sends the project (the normalized `origin` remote), stored in `node_scope`: lookups by name from the same project rank the note higher. Notes written before this existed are indexed at the first open of the database, and get a project when they carry a `file` source.
 
 ---
 

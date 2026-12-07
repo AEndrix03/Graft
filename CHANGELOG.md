@@ -11,6 +11,23 @@ to `## [x.y.z] - YYYY-MM-DD` and becomes the body of the GitHub Release.
 
 ## [Unreleased]
 
+Memory that comes to the agent: notes are found by the file being opened and the error just raised, with no search, and graft keeps count of the places where it had nothing to say.
+
+### Added
+
+- **Recall by exact name.** Every note is indexed by the names it contains: file paths, identifiers, `--flags`, error codes, words in backticks. `graft about <key>`, `graft about --file <path>` and `graft about --text "<error>"` return the notes that name exactly that, with no embedding (about 30 ms). Existing notes are indexed at the first start; nothing is rewritten.
+- **Claude Code tool hooks** (`graft hook tool`). When the agent reads or edits a file, the titles of the notes about that file are put in its context, once per session. When a Bash command fails, the titles of the notes that mention the error. Titles only, no body. Opt out with `GRAFT_HOOK_TOOL=0`.
+- **Gap ledger.** An edit of a file no note covers is counted. `graft gaps` lists these places, most missed first; a gap closes by itself when a note covers it, `graft gaps dismiss <key>` drops one. From the second miss on, the hook reminds the agent to save what the work turns up, and when a command that failed earlier in the session works again it reminds the agent to save the cause and the fix.
+- **Margin gate for `query`** (opt-in, `verification.gate: margin`). The hit level comes from how far the best candidate stands out from the others, not from an absolute cosine. On a real 1,400-note graph: precision of a STRONG hit 0.75 → 0.88, confident answers to unanswerable questions 75% → 30%, at the cost of some right STRONG hits becoming WEAK (73% → 65% + 7%). No extra model call. The default gate is unchanged.
+- `retrieve` adds a fourth ranked list: notes that name a file, symbol, flag or error code the query names (`retrieval.anchor_weight`, default `0.5`). Queries that name nothing are unaffected.
+- `/memoryze` and the `graft` skill gain a **second pass**: after saving what was asked, the agent checks what else a later session would have to rediscover (dead ends, causes found the slow way, measured numbers, open questions, files in `graft gaps`), saves up to three more notes and reports what it added and what it left out.
+
+### Changed
+
+- The prompt hook sends the opening of the prompt as the query (up to 400 bytes, cut at a sentence end) instead of the first 1000 bytes: a long prompt took about 0.7 s to embed and averaged several topics into one vector.
+- The prompt hook injects one line (id and title) for a `WEAK` hit. It used to inject nothing.
+- Notes inserted from inside a git repository remember their project, so lookups by name from the same project rank them first.
+
 ## [0.3.1] - 2026-11-14
 
 `graftd` stays small: no more thread pile-up per request, and long notes no longer leave gigabytes of RAM behind.

@@ -107,6 +107,11 @@ http:
 | `cross_encoder_enabled` | `false` | Turn on the cross-encoder reranker (currently a stub — see roadmap). |
 | `cross_encoder_model_path` | `./models/bge-reranker-v2-m3.gguf` | Path to the reranker GGUF. Only consulted when `cross_encoder_enabled: true`. |
 | `nli_enabled` | `false` | Reserved, no-op today. Contradictions are found by insert's `similar` list and `maintain scan` (see [maintenance](../maintenance/README.md#contradictions)). |
+| `gate` | `legacy` | `margin` decides the `query` hit level from how far the best candidate stands out from the others instead of from absolute thresholds: fewer confident wrong answers, some STRONG hits become WEAK. See [retrieval → margin gate](../retrieval/README.md#the-margin-gate-opt-in). |
+| `margin_strong_min` | `0.093` | Margin for STRONG, with `gate: margin`. |
+| `margin_weak_min` | `0.069` | Margin for WEAK, with `gate: margin`. |
+| `margin_lex_weight` | `0.5` | Weight of the trigram overlap inside the margin. |
+| `margin_select_lex_weight` | `0.3` | Weight of the trigram overlap when picking which candidate is the answer. |
 
 #### `cache` (the `query` gating thresholds)
 
@@ -126,6 +131,7 @@ Read [`retrieval/`](../retrieval/) for the full gating formula.
 | `top_k`                | `25` | Default `top_k` for `graft retrieve`. Internally capped at 256. |
 | `rrf_k_const`          | `60` | The `k` in `1 / (k + rank_i)`. Standard RRF value. |
 | `lexical_weight`       | `0.1` | RRF weight of each BM25 list (title, body); the vector list weighs 1. The BM25 lists match any query word, so they work as a tie-breaker on team-specific vocabulary. `0` disables them (vector-only). |
+| `anchor_weight`        | `0.5` | RRF weight of the exact-key list in `retrieve`: notes that name a file, symbol, flag or error code the query names. Empty for queries that name nothing. `0` disables it. |
 | `query_fallback_top_k` | `5`  | Cap on the `fallback_retrieve` list inside a `query` MISS response. Keeps the agent's context light on bad queries. |
 
 #### `edges`

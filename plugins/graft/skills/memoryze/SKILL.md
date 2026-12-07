@@ -60,6 +60,11 @@ Include:
 - **The minimum reproducing context** — a code snippet or command, never a whole file.
 - **The trap** — what about this would mislead someone who doesn't know it.
 - **References** — issue numbers, PR URLs, official doc links the user mentions.
+- **The exact names** — put file paths, symbols, flags and error codes between
+  backticks (`` `src/verify/verify.c` ``, `` `mg_verify_score` ``, `` `--explain` ``,
+  `` `0xc0000139` ``). graft indexes them as exact keys: the note is then found
+  the moment a later session opens that file or hits that error, with no
+  search at all.
 
 Skip:
 - Conversational chit-chat ("then we tried...", "ok perfect").
@@ -99,9 +104,42 @@ Each new node's result carries `similar`: existing notes close to it (`id_hex`, 
 - they conflict and you cannot tell which is right → `graft maintain resolve --node <new> --action contradicts --by <old> --note "<why>"` (records the conflict, changes no state);
 - only related → nothing.
 
+## Second pass: what else is worth keeping
+
+What you were asked to save is rarely all that the session learned. After the
+inserts above, and before you report, look at the session once more and ask:
+**if a later session had to analyse this again from zero, what would it have to
+rediscover that no note holds yet?** Go through this list; each line is a
+candidate, most sessions have none or one, and "nothing else" is a valid answer.
+
+- **A dead end.** Something tried that did not work, and why. The next session
+  will try it first.
+- **A cause found the slow way.** An error whose message pointed somewhere else.
+- **A decision made on the way**, with the option it beat and the reason.
+- **How the pieces fit**: which file, command or service does what, when working
+  that out took reading or running things.
+- **A number measured** (a latency, a threshold, a size) that a later change
+  would want as its baseline, with the date and how it was measured.
+- **An open question**: what is still unknown or unverified, saved as such
+  ("not verified: ..."), so nobody mistakes it for a fact.
+- **A place with no memory.** `graft gaps` lists the files and symbols of this
+  project where a lookup found nothing. If this session worked on one of them,
+  you are the one who can close it.
+
+For each candidate, check that it is not already there (`graft about <symbol>`,
+`graft about --file <path>` or `graft query "<short title>"`), then either save
+it with the same shape rules as above, or drop it. Do not save a candidate that
+only restates the code, the diff or the commit message: the repository already
+holds those.
+
+Keep this pass bounded: a minute of thought, at most three more notes. Tell the
+user in the recap what the pass added and what it considered and left out, one
+line each, so they can ask for a note you skipped.
+
 After all inserts, **report back to the user**:
 - The IDs (`id_hex`) created and which were duplicates of existing nodes.
 - What you did with `similar`: the old notes superseded, the conflicts recorded with `contradicts` (the user may know which side is right).
+- What the second pass added, and what it considered and left out.
 - Suggest a follow-up `/recall` to verify the saved nodes are findable with the user's likely future queries.
 
 ## Refusals
@@ -135,6 +173,8 @@ Saved to profile=<name>:
   • <id_hex_short> — <title>      (duplicate, not re-saved)
   ↳ supersedes <id_hex_short> — <old title>
   ⚠ conflicts with <id_hex_short> — <old title>   (recorded as contradicts)
+  + <id_hex_short> — <title>      (second pass: <why it is worth keeping>)
+  - not saved: <candidate>        (<why not>)
 
 Try: graft query "<one of the titles>"
 ```

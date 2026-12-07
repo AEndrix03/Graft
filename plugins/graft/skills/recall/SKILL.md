@@ -22,6 +22,7 @@ The user invokes you with a free-form question or topic.
 
 | Pattern                                              | Strategy                                              |
 | ---------------------------------------------------- | ----------------------------------------------------- |
+| a file, symbol, flag or error code by name           | `about <key>` / `about --file <path>` / `about --text "<error>"`: exact, no embedding. Then `query` if empty. |
 | "how do I X" / specific problem statement            | `query` → escalate to `retrieve` if MISS.             |
 | "what do we know about X" / open-ended topic         | `retrieve --top-k 10`.                                |
 | "X with Y" / topic with keyword anchors              | `explore "X" --keyword Y`.                            |

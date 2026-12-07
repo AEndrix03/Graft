@@ -91,25 +91,30 @@ Graft writes no harness configuration. Installing the integration copies skills;
 Nothing else on the machine is modified, which is what makes the integration
 reversible: delete the skills directory and the rule block.
 
-The Claude Code **plugin** also carries two hooks (`plugins/graft/hooks/hooks.json`),
+The Claude Code **plugin** also carries hooks (`plugins/graft/hooks/hooks.json`),
 active only while the plugin is installed and enabled, so no `settings.json` is
 edited:
 
 | Event | Command | What it does |
 | ----- | ------- | ------------ |
 | `SessionStart` (startup, resume, clear) | `graft hook session-start` | Runs the `graft status` logic for the session's directory and, when housekeeping is due, injects one `graft:` line with the `next` steps. Nothing due, nothing printed. |
-| `UserPromptSubmit` | `graft hook prompt` | Runs `graft query` on the prompt (first 1000 bytes; slash commands and prompts under 3 words skipped) and injects the note only on a `STRONG` hit, with its id, title and the first 800 bytes of its body. `WEAK` and `MISS` inject nothing. |
+| `UserPromptSubmit` | `graft hook prompt` | Runs `graft query` on the opening of the prompt (up to 400 bytes, cut at a sentence end; slash commands and prompts under 3 words skipped). A `STRONG` hit injects the note's id, title and the first 800 bytes of its body; a `WEAK` hit injects one line with id and title; a `MISS` injects nothing. |
+| `PreToolUse` (`Read`, `Edit`, `Write`, `MultiEdit`, `NotebookEdit`) | `graft hook tool` | Looks up the notes that mention the file by exact key (`graft about --file`, no embedding) and injects up to 3 titles, each note once per session. An edit of a file with no note is counted in `graft gaps`; from the second miss on, one reminder to save what the work turns up. |
+| `PostToolUseFailure` (`Bash`) | `graft hook tool` | Injects the titles of the notes that mention a file, symbol or error code found in the error text. |
+| `PostToolUse` (`Bash`) | `graft hook tool` | When a command that failed earlier in the session now succeeds, one reminder to save the cause and the fix. Silent otherwise. |
 
-Both are the graft binary itself reading the hook JSON on stdin, so no bash or
-PowerShell script has to work everywhere. Neither starts the daemon (a cold start
+All are the graft binary itself reading the hook JSON on stdin, so no bash or
+PowerShell script has to work everywhere. None starts the daemon (a cold start
 loads the model, which must not happen on the prompt path): until the first graft
-command of the session has started it, the prompt lookup is skipped. Both print
+command of the session has started it, the lookups are skipped. None blocks a tool call or changes its input. All print
 nothing and exit 0 on any failure, and the command ends with `; exit 0`, so a
 missing or older `graft` binary cannot block a prompt. Timeout: 5 s each; a
-lookup takes about 0.2 s on a warm daemon.
+prompt lookup takes about 0.2 s on a warm daemon, a tool lookup about 30 ms (an
+index lookup, no embedding).
 
 Opt out with `GRAFT_HOOKS=0` in the environment (or in `settings.json` `env`), or
-`GRAFT_HOOK_PROMPT=0` for the prompt lookup only; or disable the plugin.
+`GRAFT_HOOK_PROMPT=0` for the prompt lookup only, `GRAFT_HOOK_TOOL=0` for the tool
+hooks only; or disable the plugin.
 
 `integrations/optional/hooks/` keeps the older hand-wired scripts (`PostToolUse`,
 `Stop` save proposals) for people who want them; do not wire their
