@@ -45,6 +45,7 @@
 
 #define MG_QUERY_VEC_SANITY_FLOOR 0.3f
 #define MG_QUERY_SAMPLE_KIND      1   /* "query_top1" */
+#define MG_QUERY_MARGIN_MIN_CAND   4   /* fewer scored candidates: legacy gate */
 
 static const char *hit_label(mg_hit_t h) {
     switch (h) {
@@ -63,6 +64,11 @@ static void write_signals_map(mpack_writer_t *w,
     mpack_write_cstr(w, "s_ce");
     if (!isnan(sig->s_ce)) mpack_write_float(w, sig->s_ce);
     else                   mpack_write_nil(w);
+    /* only with verification.gate = margin, so the legacy map is unchanged */
+    if (!isnan(sig->s_margin)) {
+        mpack_write_cstr(w, "s_margin");
+        mpack_write_float(w, sig->s_margin);
+    }
     mpack_complete_map(w);
 }
 
@@ -218,6 +224,7 @@ mg_err_t mg_op_query(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result) {
     if (n_candidates == 0) {
         mg_verify_signals_t empty = {0};
         empty.s_ce = NAN;
+        empty.s_margin = NAN;
         empty.hit_level = MG_HIT_NONE;
         write_miss(ctx, text, q, &empty, &explain, result);
         free(text);
@@ -236,6 +243,7 @@ mg_err_t mg_op_query(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result) {
         mg_verify_signals_t sig = {0};
         sig.s_vec = candidates[0].score;
         sig.s_ce = NAN;
+        sig.s_margin = NAN;
         sig.hit_level = MG_HIT_NONE;
         write_miss(ctx, text, q, &sig, &explain, result);
         free(text);
@@ -246,14 +254,21 @@ mg_err_t mg_op_query(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result) {
     mg_node_id_t best_id = {0};
     mg_verify_signals_t best_sig = {0};
     best_sig.s_ce = NAN;
+    best_sig.s_margin = NAN;
     best_sig.hit_level = MG_HIT_NONE;
     float best_rank = -1.0f;
     bool have_best_hit = false;
 
     mg_verify_signals_t best_miss_sig = {0};
     best_miss_sig.s_ce = NAN;
+    best_miss_sig.s_margin = NAN;
     best_miss_sig.hit_level = MG_HIT_NONE;
     float best_miss_rank = -1.0f;
+
+    /* every scored candidate, for the margin gate */
+    mg_verify_signals_t scored[QUERY_VERIFY_TOP_K];
+    int scored_idx[QUERY_VERIFY_TOP_K];
+    int n_scored = 0;
 
     for (int i = 0; i < n_candidates; ++i) {
         if (candidates[i].score < MG_QUERY_VEC_SANITY_FLOOR) {
@@ -288,6 +303,8 @@ mg_err_t mg_op_query(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result) {
             return e;
         }
         explain_add(&explain, candidates[i].id, cand.title, cand.state, i + 1, &sig);
+        scored[n_scored] = sig;
+        scored_idx[n_scored++] = i;
 
         float rank = query_verification_rank(&sig);
         if (sig.hit_level == MG_HIT_STRONG || sig.hit_level == MG_HIT_WEAK) {
@@ -306,6 +323,50 @@ mg_err_t mg_op_query(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result) {
         }
 
         mg_node_free(&cand);
+    }
+
+    /* Margin gate (verification.gate = margin). An absolute cosine says
+     * little on a large graph: the tenth neighbour of an unrelated question
+     * scores almost as high as the first. What separates a real match is
+     * how far it stands above the other candidates, so the level is decided
+     * on margin = s_vec - mean(s_vec of the others) + w * s_lex. With too
+     * few candidates the mean means nothing and the legacy rules decide. */
+    if (ctx->config->verify_gate_margin && n_scored >= MG_QUERY_MARGIN_MIN_CAND) {
+        const mg_config_t *cfg = ctx->config;
+        float sum = 0.0f, best_sel = -1e9f;
+        int sel = 0;
+        for (int i = 0; i < n_scored; ++i) {
+            float pick = scored[i].s_vec + cfg->verify_margin_select_lex * scored[i].s_lex;
+            sum += scored[i].s_vec;
+            if (pick > best_sel) { best_sel = pick; sel = i; }
+        }
+        for (int i = 0; i < n_scored; ++i) {
+            float others = (sum - scored[i].s_vec) / (float)(n_scored - 1);
+            scored[i].s_margin = scored[i].s_vec - others +
+                                 cfg->verify_margin_lex_weight * scored[i].s_lex;
+            scored[i].hit_level = MG_HIT_NONE;
+        }
+        {
+            mg_verify_signals_t *w = &scored[sel];
+            bool ce_ok = isnan(w->s_ce) || w->s_ce >= cfg->strong_hit_min_ce;
+            if (w->s_margin >= cfg->verify_margin_strong_min && ce_ok) w->hit_level = MG_HIT_STRONG;
+            else if (w->s_margin >= cfg->verify_margin_weak_min)        w->hit_level = MG_HIT_WEAK;
+        }
+        for (int i = 0; i < n_scored && i < explain.n; ++i) explain.items[i].sig = scored[i];
+        mg_node_free(&best_node);
+        have_best_hit = false;
+        best_miss_sig = scored[sel];
+        if (scored[sel].hit_level != MG_HIT_NONE) {
+            memcpy(best_id, candidates[scored_idx[sel]].id, MG_NODE_ID_BYTES);
+            e = mg_storage_get_node(ctx->storage, best_id, &best_node);
+            if (e != MG_OK) {
+                explain_free(&explain);
+                free(text);
+                return e;
+            }
+            best_sig = scored[sel];
+            have_best_hit = true;
+        }
     }
 
     if (have_best_hit) {

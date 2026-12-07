@@ -61,6 +61,11 @@ void mg_config_defaults(mg_config_t *cfg) {
   cfg->verify_use_fused_gate = false;
   cfg->verify_strong_min_fused = 0.7f;
   cfg->verify_weak_min_fused = 0.5f;
+  cfg->verify_gate_margin = false;
+  cfg->verify_margin_strong_min = 0.093f;
+  cfg->verify_margin_weak_min = 0.069f;
+  cfg->verify_margin_lex_weight = 0.5f;
+  cfg->verify_margin_select_lex = 0.3f;
   cfg->retrieve_top_k = 25;
   cfg->rrf_k_const = 60;
   cfg->lexical_weight = 0.1f;
@@ -232,6 +237,15 @@ static mg_err_t mg_config_apply(mg_config_t *cfg,
     }
     if (strcmp(key, "strong_min_fused") == 0 && mg_parse_float(value, &cfg->verify_strong_min_fused)) return MG_OK;
     if (strcmp(key, "weak_min_fused") == 0 && mg_parse_float(value, &cfg->verify_weak_min_fused)) return MG_OK;
+    if (strcmp(key, "gate") == 0) {
+      /* legacy: absolute thresholds (default). margin: see docs/retrieval. */
+      if (strstr(value, "margin")) { cfg->verify_gate_margin = true; return MG_OK; }
+      if (strstr(value, "legacy")) { cfg->verify_gate_margin = false; return MG_OK; }
+    }
+    if (strcmp(key, "margin_strong_min") == 0 && mg_parse_float(value, &cfg->verify_margin_strong_min)) return MG_OK;
+    if (strcmp(key, "margin_weak_min") == 0 && mg_parse_float(value, &cfg->verify_margin_weak_min)) return MG_OK;
+    if (strcmp(key, "margin_lex_weight") == 0 && mg_parse_float(value, &cfg->verify_margin_lex_weight)) return MG_OK;
+    if (strcmp(key, "margin_select_lex_weight") == 0 && mg_parse_float(value, &cfg->verify_margin_select_lex)) return MG_OK;
   } else if (strcmp(section, "cache") == 0) {
     if (strcmp(key, "strong_hit_min_ce") == 0 && mg_parse_float(value, &cfg->strong_hit_min_ce)) return MG_OK;
     if (strcmp(key, "strong_hit_min_lex") == 0 && mg_parse_float(value, &cfg->strong_hit_min_lex)) return MG_OK;
