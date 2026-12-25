@@ -14,4 +14,5 @@
  * fix the underlying problem (missing binary, missing model, etc.). */
 mg_err_t mg_autostart_daemon(const char *socket_path, char *err, size_t err_cap);
 
+int mg_embedding_tool(int benchmark);
 #endif

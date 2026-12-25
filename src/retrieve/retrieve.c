@@ -146,7 +146,7 @@ mg_err_t mg_retrieve_run_rrf(mg_ctx_t *ctx,
     /* The BM25 lists match any query token (OR), so on their own they are
      * noisy: a generic word can rank an unrelated note first. They vote as a
      * tie-breaker below the vector list (bench/results/2026-10-06-lexical-weight). */
-    const float lex_w = ctx->config->lexical_weight > 0.0f
+    const float lex_w = !q ? 1.0f : ctx->config->lexical_weight > 0.0f
                         ? ctx->config->lexical_weight : 0.0f;
 
     mg_node_score_t r_vec[MG_RETRIEVE_PER_LIST_K];
@@ -155,8 +155,8 @@ mg_err_t mg_retrieve_run_rrf(mg_ctx_t *ctx,
     int n_vec = 0, n_sum = 0, n_det = 0;
 
     mg_err_t e;
-    e = mg_storage_vector_topk(ctx->storage, q,
-                               MG_RETRIEVE_PER_LIST_K, r_vec, &n_vec);
+    e = q ? mg_storage_vector_topk(ctx->storage, q,
+                               MG_RETRIEVE_PER_LIST_K, r_vec, &n_vec) : MG_OK;
     if (e != MG_OK) { n_vec = 0; }
 
     if (lex_w > 0.0f) {
@@ -286,6 +286,10 @@ mg_err_t mg_retrieve_run_rrf(mg_ctx_t *ctx,
     /* Write the outer map with two keys. */
     mpack_build_map(w);
 
+    if (!q) {
+        mpack_write_cstr(w, "mode");
+        mpack_write_cstr(w, "lexical");
+    }
     /* "results" array */
     mpack_write_cstr(w, "results");
     mpack_build_array(w);
@@ -383,9 +387,9 @@ mg_err_t mg_op_retrieve(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result
 
     mg_embedding_t q;
     mg_err_t e = mg_embed_text(ctx->embed, text, q);
-    if (e != MG_OK) { free(text); return e; }
+    if (e != MG_OK && !mg_embed_lexical(ctx->config, e)) { free(text); return e; }
 
-    e = mg_retrieve_run_rrf(ctx, text, q, top_k, result);
+    e = mg_retrieve_run_rrf(ctx, text, e == MG_OK ? q : NULL, top_k, result);
     free(text);
     return e;
 }

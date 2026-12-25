@@ -5,14 +5,23 @@
 
 #include "graft/types.h"
 #include "graft/error.h"
+#include "graft/config.h"
 
 typedef struct mg_embed_ctx mg_embed_ctx_t;
 
-/* If hardware_accel is true, all model layers are offloaded to GPU (CUDA on
- * NVIDIA, HIP on ROCm 6/7). Requires llama.cpp to have been built with the
- * matching backend; otherwise init returns MG_ERR_CONFIG with a clear log. */
+/* Legacy API: immediate load without a cache. GPU requires a matching
+ * llama.cpp build (Vulkan, CUDA or HIP). */
 mg_err_t mg_embed_init(const char *model_path, int threads, int ctx_size,
                        bool hardware_accel, int instances, mg_embed_ctx_t **out);
+typedef struct {
+  const char *backend;
+  bool loaded;
+  unsigned long long hits, misses, loads, failures, batches;
+} mg_embed_stats_t;
+mg_err_t mg_embed_open(const mg_config_t *cfg, mg_embed_ctx_t **out);
+void mg_embed_trim(mg_embed_ctx_t *ctx);
+void mg_embed_stats(mg_embed_ctx_t *ctx, mg_embed_stats_t *stats);
+bool mg_embed_lexical(const mg_config_t *cfg, mg_err_t error);
 void     mg_embed_shutdown(mg_embed_ctx_t *ctx);
 
 /* Calcola embedding di testo. out e' L2-normalized. Thread-safe. */

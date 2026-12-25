@@ -26,6 +26,7 @@
 #include "graft/source.h"
 #include "graft/anchor.h"
 #include "client.h"
+#include "autostart.h"
 #include "sources.h"
 #include "project.h"
 #include "maintain.h"
@@ -105,6 +106,7 @@ static void print_usage(FILE *out) {
         "                  (notes by exact key: a file, a symbol, a flag; no embedding)\n"
         "  graft gaps [--all] [--root DIR] [--limit N] | graft gaps dismiss KEY\n"
         "  graft stats\n"
+        "  graft status --resources | graft benchmark embedding | graft embedding providers\n"
         "  graft consolidate\n"
         "  graft sources diff [--root DIR] [--changed-only]\n"
         "  graft sources refresh <hex_id> [--root DIR]\n"
@@ -679,7 +681,13 @@ int main(int argc, char **argv) {
     if (!strcmp(cmd, "upgrade")) {
         return mg_upgrade_cmd(argc, argv);
     }
-    mg_upgrade_auto();
+    if (argc == 3 && !strcmp(cmd, "benchmark") && !strcmp(argv[2], "embedding"))
+        return mg_embedding_tool(1);
+    if (argc == 3 && !strcmp(cmd, "embedding") && !strcmp(argv[2], "providers"))
+        return mg_embedding_tool(0);
+    int resources = argc == 3 && !strcmp(cmd, "status") && !strcmp(argv[2], "--resources");
+    if (resources) cmd = "stats";
+    else mg_upgrade_auto();
     /* `view` opens the browser at the daemon's HTTP layer, auto-building
      * the viewer SPA (npm install + npm run build) on first run. */
     if (!strcmp(cmd, "view")) return mg_view_cmd(argc, argv);
@@ -743,7 +751,8 @@ int main(int argc, char **argv) {
 
     void  *resp     = NULL;
     size_t resp_len = 0;
-    int xrc = mg_cli_exchange(req, req_len, &resp, &resp_len);
+    int xrc = mg_cli_exchange_opts(req, req_len, &resp, &resp_len,
+                                   resources ? MG_CLI_NO_AUTOSTART : 0);
     free(req);
     if (xrc != 0) return 1;
 

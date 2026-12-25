@@ -17,6 +17,7 @@
  */
 
 #include "graft/ops.h"
+#include "graft/embed.h"
 #include "graft/storage.h"
 #include "graft/error.h"
 #include "mpack.h"
@@ -59,7 +60,20 @@ mg_err_t mg_op_stats(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result) {
     (void)mg_storage_count(ctx->storage, MG_STORAGE_COUNT_KEYWORDS, &n_keywords);
 
     mpack_build_map(result);
-
+    if (ctx->embed) {
+        mg_embed_stats_t st;
+        mg_embed_stats(ctx->embed, &st);
+        mpack_write_cstr(result, "embedding");
+        mpack_build_map(result);
+        mpack_write_cstr(result, "backend"); mpack_write_cstr(result, st.backend);
+        mpack_write_cstr(result, "loaded"); mpack_write_bool(result, st.loaded);
+        mpack_write_cstr(result, "cache_hits"); mpack_write_u64(result, st.hits);
+        mpack_write_cstr(result, "cache_misses"); mpack_write_u64(result, st.misses);
+        mpack_write_cstr(result, "batches"); mpack_write_u64(result, st.batches);
+        mpack_write_cstr(result, "loads"); mpack_write_u64(result, st.loads);
+        mpack_write_cstr(result, "failures"); mpack_write_u64(result, st.failures);
+        mpack_complete_map(result);
+    }
     mpack_write_cstr(result, "n_nodes");    mpack_write_int(result, n_nodes);
     mpack_write_cstr(result, "n_edges");    mpack_write_int(result, n_edges);
     mpack_write_cstr(result, "n_keywords"); mpack_write_int(result, n_keywords);

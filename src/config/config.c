@@ -46,6 +46,8 @@ void mg_config_defaults(mg_config_t *cfg) {
   cfg->embed_threads = 4;
   cfg->embed_ctx_size = 8192;
   cfg->embed_instances = 1;
+  cfg->embed_cache_entries = 64;
+  cfg->embed_batch_size = 1;
   cfg->hardware_accel = false;
   cfg->cross_encoder_enabled = false;
   cfg->cross_encoder_model_path = NULL;
@@ -208,6 +210,34 @@ static mg_err_t mg_config_apply(mg_config_t *cfg,
       return MG_OK;
     }
     if (strcmp(key, "instances") == 0 && mg_parse_int(value, &cfg->embed_instances)) {
+      return MG_OK;
+    }
+    if (!strcmp(key, "cache_entries")) {
+      int n;
+      if (!mg_parse_int(value, &n) || n < 0 || n > 1024) return MG_ERR_CONFIG;
+      cfg->embed_cache_entries = n;
+      return MG_OK;
+    }
+    if (!strcmp(key, "idle_seconds")) {
+      int n;
+      if (!mg_parse_int(value, &n) || n < 0 || n > 86400) return MG_ERR_CONFIG;
+      cfg->embed_idle_seconds = n;
+      return MG_OK;
+    }
+    if (!strcmp(key, "batch_size")) {
+      int n;
+      if (!mg_parse_int(value, &n) || n < 1 || n > 8) return MG_ERR_CONFIG;
+      cfg->embed_batch_size = n;
+      return MG_OK;
+    }
+    if (!strcmp(key, "lazy"))
+      return mg_parse_bool(value, &cfg->embed_lazy) ? MG_OK : MG_ERR_CONFIG;
+    if (!strcmp(key, "fallback_lexical"))
+      return mg_parse_bool(value, &cfg->embed_fallback_lexical) ? MG_OK : MG_ERR_CONFIG;
+    if (!strcmp(key, "backend")) {
+      if (strcmp(value, "cpu") && strcmp(value, "gpu") && strcmp(value, "auto") &&
+          strcmp(value, "disabled")) return MG_ERR_CONFIG;
+      strcpy(cfg->embed_backend, value);
       return MG_OK;
     }
     if (strcmp(key, "hardware_accel") == 0 && mg_parse_bool(value, &b)) {

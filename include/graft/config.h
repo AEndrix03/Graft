@@ -14,7 +14,10 @@ typedef struct {
   int   embed_threads;
   int   embed_ctx_size;
   int   embed_instances;
-  bool  hardware_accel;          /* offload model to GPU (CUDA/ROCm) — requires llama.cpp built with the matching backend */
+  char  embed_backend[16]; /* empty preserves hardware_accel */
+  int   embed_cache_entries, embed_idle_seconds, embed_batch_size;
+  bool  embed_lazy, embed_fallback_lexical;
+  bool  hardware_accel;          /* offload model to GPU (Vulkan/CUDA/ROCm) — requires llama.cpp built with the matching backend */
 
   /* verification (feature flags) */
   bool  cross_encoder_enabled;

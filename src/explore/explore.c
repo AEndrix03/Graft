@@ -278,8 +278,8 @@ mg_err_t mg_op_explore(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result)
     /* ---- embed query ---- */
     mg_embedding_t q;
     mg_err_t e = mg_embed_text(ctx->embed, text, q);
-    free(text);
-    if (e != MG_OK) return e;
+    bool lexical = mg_embed_lexical(cfg, e);
+    if (e != MG_OK && !lexical) { free(text); return e; }
 
     /* ---- heap allocations ---- */
     mg_emb_entry_t *cache_buf = (mg_emb_entry_t *)
@@ -294,6 +294,7 @@ mg_err_t mg_op_explore(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result)
         calloc(MG_EXPLORE_MAX_CANDIDATES, sizeof(*cand_edges));
 
     if (!cache_buf || !visited || !trav || !cands || !cand_edges) {
+        free(text);
         free(cache_buf); free(visited); free(trav);
         free(cands);     free(cand_edges);
         return MG_ERR_OOM;
@@ -314,8 +315,25 @@ mg_err_t mg_op_explore(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result)
 
     mg_node_score_t seeds[MG_EXPLORE_MAX_SEEDS];
     int n_seeds = 0;
-    if (mg_storage_vector_topk(s, q, n_seed_request, seeds, &n_seeds) != MG_OK)
-        n_seeds = 0;
+    if (lexical) {
+        /* Scoped FTS quotes punctuation and ORs the individual words. */
+        e = mg_storage_fts_search(s, text, n_seed_request, true, false, seeds, &n_seeds);
+        if (!e && n_seeds < n_seed_request) {
+            mg_node_score_t body[MG_EXPLORE_MAX_SEEDS];
+            int count = 0;
+            if (!mg_storage_fts_search(s, text, n_seed_request, false, true, body, &count)) {
+                for (int i = 0; i < count && n_seeds < n_seed_request; i++) {
+                    int j = 0;
+                    while (j < n_seeds && memcmp(seeds[j].id, body[i].id, MG_NODE_ID_BYTES)) j++;
+                    if (j == n_seeds) seeds[n_seeds++] = body[i];
+                }
+            }
+        }
+    } else {
+        e = mg_storage_vector_topk(s, q, n_seed_request, seeds, &n_seeds);
+    }
+    free(text);
+    if (e != MG_OK) n_seeds = 0;
 
     mg_beam_t  beams_buf[MG_EXPLORE_MAX_BEAM];
     mg_beam_t *beams = beams_buf;
@@ -326,7 +344,7 @@ mg_err_t mg_op_explore(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result)
             continue;
         memcpy(beams[n_beams].path[0], seeds[i].id, MG_NODE_ID_BYTES);
         beams[n_beams].path_len = 1;
-        beams[n_beams].score    = (float)log((double)explore_semantic_score(seeds[i].score));
+        beams[n_beams].score    = lexical ? -logf(1.0f + i) : (float)log((double)explore_semantic_score(seeds[i].score));
         beams[n_beams].depth    = 0;
         visited_upsert(visited, &n_visited, MG_EXPLORE_MAX_VISITED,
                        seeds[i].id, beams[n_beams].score, 0);
@@ -371,10 +389,10 @@ mg_err_t mg_op_explore(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result)
                 if (in_path) continue;
 
                 const float *dst_emb = NULL;
-                if (cache_lookup(&cache, s, edge->dst, &dst_emb) != MG_OK)
+                if (!lexical && cache_lookup(&cache, s, edge->dst, &dst_emb) != MG_OK)
                     continue;
 
-                float sem_score = explore_semantic_score(mg_cosine(q, dst_emb));
+                float sem_score = lexical ? 1.0f : explore_semantic_score(mg_cosine(q, dst_emb));
                 float edge_score = explore_edge_score(edge->weight);
 
                 double base =
@@ -478,6 +496,10 @@ mg_err_t mg_op_explore(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result)
 
     mpack_build_map(result);
 
+    if (lexical) {
+        mpack_write_cstr(result, "mode");
+        mpack_write_cstr(result, "lexical");
+    }
     mpack_write_cstr(result, "nodes");
     mpack_build_array(result);
     for (int i = 0; i < n_emit; i++) {
@@ -492,7 +514,7 @@ mg_err_t mg_op_explore(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result)
          * composite — useful for ranking, useless as a percentage. */
         mg_embedding_t emb;
         float cos_to_q = 0.0f;
-        if (mg_storage_get_embedding(s, visited[i].id, emb) == MG_OK) {
+        if (!lexical && mg_storage_get_embedding(s, visited[i].id, emb) == MG_OK) {
             cos_to_q = mg_cosine(q, emb);
         }
 

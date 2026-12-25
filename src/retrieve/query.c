@@ -212,6 +212,14 @@ mg_err_t mg_op_query(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result) {
 
     mg_embedding_t q;
     mg_err_t e = mg_embed_text(ctx->embed, text, q);
+    if (mg_embed_lexical(ctx->config, e)) {
+        mg_verify_signals_t empty = {0};
+        empty.s_ce = empty.s_margin = NAN;
+        empty.hit_level = MG_HIT_NONE;
+        write_miss(ctx, text, NULL, &empty, &explain, result);
+        free(text);
+        return MG_OK;
+    }
     if (e != MG_OK) { free(text); return e; }
 
     mg_node_score_t candidates[QUERY_VERIFY_TOP_K];

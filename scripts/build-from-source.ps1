@@ -12,7 +12,7 @@
 [CmdletBinding()]
 param(
     [string]$Msys2Root = $env:MSYS2_ROOT,
-    [ValidateSet("none","cuda","hip")]
+    [ValidateSet("none","cuda","hip","vulkan")]
     [string]$Gpu = $(if ($env:GRAFT_GPU) { $env:GRAFT_GPU } else { "none" })
 )
 

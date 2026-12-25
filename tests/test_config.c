@@ -373,7 +373,29 @@ static void test_double_free_safe(void) {
   printf("ok double free safe\n");
 }
 
+static void test_embedding_options(void) {
+  const char *path = "test_embed_options.yaml";
+  mg_config_t cfg;
+  write_config(path, "embedding:\n  backend: auto\n  cache_entries: 0\n"
+                     "  idle_seconds: 45\n  batch_size: 4\n  lazy: true\n");
+  expect_int(mg_config_load(path, &cfg) == MG_OK, "local provider config");
+  expect_int(!strcmp(cfg.embed_backend, "auto") && cfg.embed_cache_entries == 0 &&
+             cfg.embed_idle_seconds == 45 && cfg.embed_batch_size == 4 &&
+             cfg.embed_lazy, "embedding options");
+  mg_config_free(&cfg);
+  const char *invalid[] = {"backend: remote", "batch_size: 0", "batch_size: 9",
+                           "idle_seconds: -1", "cache_entries: 1025", "lazy: maybe"};
+  for (size_t i = 0; i < sizeof(invalid)/sizeof(*invalid); ++i) {
+    char yaml[100];
+    snprintf(yaml, sizeof(yaml), "embedding:\n  %s\n", invalid[i]);
+    write_config(path, yaml);
+    expect_int(mg_config_load(path, &cfg) == MG_ERR_CONFIG, invalid[i]);
+  }
+  remove(path);
+}
+
 int main(void) {
+  test_embedding_options();
   test_missing_file();
   test_null_args();
   test_defaults();

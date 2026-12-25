@@ -66,9 +66,16 @@ embedding:
   # ~ctx memory + one decode slot. 2-4 typical on multi-core hosts.
   instances: 1
 
-  # [perf] Offload all layers to the GPU. Requires llama.cpp built with
-  # -DGGML_CUDA=ON (NVIDIA) or -DGGML_HIP=ON (ROCm 6/7). 5-30x speedup on
-  # embed-heavy workloads; falls back to CPU if no compatible GPU is found.
+  # Local providers only. An explicit backend overrides hardware_accel.
+  # auto tries GPU first, then CPU. gpu requires a GPU-enabled build.
+  # disabled keeps text search and graph traversal but cannot insert or classify.
+  # backend: auto    # cpu | gpu | auto | disabled
+  cache_entries: 64  # 0..1024; zero also disables coalescing
+  lazy: false        # defer model load to the first uncached request
+  idle_seconds: 0    # 0..86400; zero keeps the model resident
+  batch_size: 1      # 1..8; values above 1 require instances: 1
+  fallback_lexical: false  # allow text search if inference fails
+  # Legacy flag. true strictly requires GPU support (Vulkan, CUDA or HIP).
   hardware_accel: false
 
 

@@ -23,8 +23,9 @@ pkg_check_modules(YAML REQUIRED yaml-0.1)
 
 # llama.cpp (deve essere stato compilato in third_party/llama.cpp/build)
 set(LLAMA_DIR ${CMAKE_SOURCE_DIR}/third_party/llama.cpp)
+set(GRAFT_LLAMA_BUILD "${LLAMA_DIR}/build" CACHE PATH "llama.cpp build directory")
 include_directories(${LLAMA_DIR}/include ${LLAMA_DIR}/ggml/include)
-link_directories(${LLAMA_DIR}/build/bin ${LLAMA_DIR}/build/src ${LLAMA_DIR}/build/ggml/src)
+link_directories(${GRAFT_LLAMA_BUILD}/bin ${GRAFT_LLAMA_BUILD}/src ${GRAFT_LLAMA_BUILD}/ggml/src)
 
 # mpack
 set(MPACK_DIR ${CMAKE_SOURCE_DIR}/third_party/mpack/src/mpack)
@@ -118,23 +119,34 @@ set(MG_PLATFORM_LIBS "")
 if(WIN32)
   list(APPEND MG_PLATFORM_LIBS ws2_32 bcrypt)
 endif()
+option(GRAFT_STATIC_VULKAN "Link static MinGW llama.cpp built with GGML_VULKAN" OFF)
+if(GRAFT_STATIC_VULKAN)
+  find_package(Vulkan REQUIRED)
+  set(GGML_STATIC "${GRAFT_LLAMA_BUILD}/ggml/src")
+  set(GRAFT_INFERENCE "${GRAFT_LLAMA_BUILD}/src/libllama.a"
+      "${GGML_STATIC}/ggml.a" "${GGML_STATIC}/ggml-cpu.a"
+      "${GGML_STATIC}/ggml-vulkan/ggml-vulkan.a" "${GGML_STATIC}/ggml-base.a"
+      Vulkan::Vulkan stdc++)
+else()
+  set(GRAFT_INFERENCE llama ggml ggml-base)
+endif()
 target_link_libraries(graft_core
   sqlite_vec
   ${SQLITE_LIBRARIES}
   ${YAML_LIBRARIES}
   mpack
   blake3
-  llama
-  ggml
-  ggml-base
+  ${GRAFT_INFERENCE}
   m
   pthread
   ${MG_PLATFORM_LIBS}
 )
 
-# === Binari ===
-add_executable(graftd src/daemon/main.c)
+add_executable(graftd src/daemon/main.c src/daemon/benchmark.c)
 target_link_libraries(graftd graft_core)
+if(WIN32)
+  target_link_libraries(graftd psapi)
+endif()
 
 # Everything the CLI does except main(), so tests can link the subcommands.
 add_library(graft_cli STATIC
@@ -174,9 +186,9 @@ if(GRAFT_BUILD_TESTS)
   if(WIN32 AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
     get_filename_component(MG_TOOLCHAIN_BIN "${CMAKE_C_COMPILER}" DIRECTORY)
     foreach(DIR
-        ${LLAMA_DIR}/build/bin
-        ${LLAMA_DIR}/build/src
-        ${LLAMA_DIR}/build/ggml/src
+        ${GRAFT_LLAMA_BUILD}/bin
+        ${GRAFT_LLAMA_BUILD}/src
+        ${GRAFT_LLAMA_BUILD}/ggml/src
         ${MG_TOOLCHAIN_BIN})
       if(IS_DIRECTORY "${DIR}")
         file(TO_NATIVE_PATH "${DIR}" NATIVE_DIR)
@@ -203,6 +215,13 @@ if(GRAFT_BUILD_TESTS)
   # hook (tests/e2e/test_e2e.py). Skipped (exit 77) without GRAFT_TEST_MODEL.
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_Interpreter_FOUND)
+    add_test(NAME e2e_providers
+             COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tests/e2e/test_providers.py
+                     $<TARGET_FILE:graft>)
+    set_tests_properties(e2e_providers PROPERTIES TIMEOUT 90)
+    if(MG_TEST_PATHS)
+      set_tests_properties(e2e_providers PROPERTIES ENVIRONMENT_MODIFICATION "${MG_TEST_PATHS}")
+    endif()
     add_test(NAME e2e_model
              COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tests/e2e/test_e2e.py
                      --graft $<TARGET_FILE:graft>)

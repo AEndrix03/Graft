@@ -15,6 +15,8 @@ Memory that comes to the agent: notes are found by the file being opened and the
 
 ### Added
 
+- **Local embedding providers.** Choose CPU, GPU, automatic local selection or lexical search without a model. Vulkan builds support compatible AMD GPUs. Repeated inputs share a bounded cache. Lazy loading, idle unloading and batching are configurable. Compare builds with `graft benchmark embedding` and inspect live counters with `graft status --resources`.
+
 - **Recall by exact name.** Every note is indexed by the names it contains: file paths, identifiers, `--flags`, error codes, words in backticks. `graft about <key>`, `graft about --file <path>` and `graft about --text "<error>"` return the notes that name exactly that, with no embedding (about 30 ms). Existing notes are indexed at the first start; nothing is rewritten.
 - **Claude Code tool hooks** (`graft hook tool`). When the agent reads or edits a file, the titles of the notes about that file are put in its context, once per session. When a Bash command fails, the titles of the notes that mention the error. Titles only, no body. Opt out with `GRAFT_HOOK_TOOL=0`.
 - **Gap ledger.** An edit of a file no note covers is counted. `graft gaps` lists these places, most missed first; a gap closes by itself when a note covers it, `graft gaps dismiss <key>` drops one. From the second miss on, the hook reminds the agent to save what the work turns up, and when a command that failed earlier in the session works again it reminds the agent to save the cause and the fix.

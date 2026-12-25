@@ -595,3 +595,32 @@ mg_err_t mg_autostart_daemon(const char *socket_path, char *err, size_t err_cap)
     }
     return MG_ERR_IO;
 }
+
+#ifdef _WIN32
+#include <process.h>
+#endif
+
+/* Run diagnostics outside the active daemon, without opening a store. */
+int mg_embedding_tool(int benchmark) {
+    char dir[1024], path[1024], config[1024];
+    if (mg_own_exe_dir(dir, sizeof(dir)) ||
+        mg_path_join(path, sizeof(path), dir, "graftd" MG_EXE_SUFFIX) ||
+        (benchmark && mg_resolve_config(dir, config, sizeof(config)))) {
+        fprintf(stderr, "Cannot resolve graftd or embedding config\n");
+        return 1;
+    }
+    const char *op = benchmark ? "--benchmark-embedding" : "--embedding-providers";
+#ifdef _WIN32
+    char quoted[1030], exe[1030];
+    snprintf(exe, sizeof(exe), "\"%s\"", path);
+    if (benchmark) snprintf(quoted, sizeof(quoted), "\"%s\"", config);
+    int rc = (int)_spawnl(_P_WAIT, path, exe, op, benchmark ? "--config" : NULL,
+                          benchmark ? quoted : NULL, (char *)NULL);
+    return rc < 0 ? 1 : rc;
+#else
+    execl(path, path, op, benchmark ? "--config" : NULL,
+          benchmark ? config : NULL, (char *)NULL);
+    perror("graftd");
+    return 1;
+#endif
+}
