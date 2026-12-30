@@ -1,9 +1,9 @@
 class Graft < Formula
   desc "Persistent graph memory for AI agents"
   homepage "https://github.com/AEndrix03/Graft"
-  url "https://github.com/AEndrix03/Graft/releases/download/v0.3.1/graft-0.3.1.tar.gz"
-  sha256 "6ba51ab32e92da1dd3eb8cdd39db8a2d8ec656006971affeac26fc50c2c1c284"
-  version "0.3.1"
+  url "https://github.com/AEndrix03/Graft/releases/download/v0.3.2/graft-0.3.2.tar.gz"
+  sha256 "6f2f1b783eee94f8b51afb2ae6fcf1fa14f5bbe57a94d6850bd1b2610b6395de"
+  version "0.3.2"
   license "Apache-2.0"
   head "https://github.com/AEndrix03/Graft.git", branch: "master"
 
@@ -12,10 +12,11 @@ class Graft < Formula
 
 
 
+
   bottle do
-    root_url "https://github.com/AEndrix03/Graft/releases/download/v0.3.1"
+    root_url "https://github.com/AEndrix03/Graft/releases/download/v0.3.2"
     rebuild 0
-    sha256 cellar: :any, x86_64_linux: "358d8b9d9100f2ce7ae411234afcbc65412f44da20a51c2ca004539cc8874d68"
+    sha256 cellar: :any, x86_64_linux: "ce49069e6105d1f7fd9ac7a331f7477775c0fcfe351d000dd88947866d59210d"
   end
 
   depends_on "cmake" => :build

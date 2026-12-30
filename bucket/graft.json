@@ -1,10 +1,10 @@
 {
-    "version": "0.3.1",
+    "version": "0.3.2",
     "description": "Persistent graph memory for AI agents",
     "homepage": "https://github.com/AEndrix03/Graft",
     "license": "Apache-2.0",
-    "url": "https://github.com/AEndrix03/Graft/releases/download/v0.3.1/graft-windows-x86_64.zip",
-    "hash": "8d63ffe7acf9f070d2348a0f8adb0ad7ab5b03a2e887e0677d43d573e234014c",
+    "url": "https://github.com/AEndrix03/Graft/releases/download/v0.3.2/graft-windows-x86_64.zip",
+    "hash": "704f026073ce88de0943bfa139bfb821548b2c17163696521206ac5bcaa0e430",
     "extract_dir": "graft-windows-x86_64",
     "bin": [
         "bin/graft.exe",
