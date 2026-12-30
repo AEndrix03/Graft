@@ -60,6 +60,7 @@ jobs:
             exit 1
           fi
           bash scripts/check-plugin-version.sh
+          bash scripts/check-formula-pins.sh
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag"         >> "$GITHUB_OUTPUT"
           echo "::notice title=Release plan::tag=$tag version=$version"

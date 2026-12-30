@@ -30,6 +30,11 @@ Memory that comes to the agent: notes are found by the file being opened and the
 - The prompt hook injects one line (id and title) for a `WEAK` hit. It used to inject nothing.
 - Notes inserted from inside a git repository remember their project, so lookups by name from the same project rank them first.
 
+### Fixed
+
+- Homebrew: building from source no longer fails with `ccache: command not found` when `ccache` is installed ([#30](https://github.com/AEndrix03/Graft/issues/30)).
+- Homebrew: the formula builds the same llama.cpp as every other install (b12374). It had stayed on b9037, so brew installs of 0.3.1, the Linux bottle included, did not get the fix for the memory kept after long inputs ([#28](https://github.com/AEndrix03/Graft/issues/28)). CI and the release now fail when a formula pin and its submodule differ.
+
 ## [0.3.1] - 2026-11-14
 
 `graftd` stays small: no more thread pile-up per request, and long notes no longer leave gigabytes of RAM behind.
