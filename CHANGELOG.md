@@ -32,6 +32,7 @@ Memory that comes to the agent: notes are found by the file being opened and the
 
 ### Fixed
 
+- Searches and inserts are no longer about 40 times slower on macOS with fewer than 4 CPUs, such as virtual machines and CI runners (1.4 s → 0.04 s per embedding on 3 CPUs). `embedding.threads` (default `4`) is now lowered to the number of CPUs available to `graftd` on every platform, also when `config.yaml` sets a higher value; the daemon log says so. Machines with enough CPUs keep the configured value.
 - Homebrew: building from source no longer fails with `ccache: command not found` when `ccache` is installed ([#30](https://github.com/AEndrix03/Graft/issues/30)).
 - Homebrew: the formula builds the same llama.cpp as every other install (b12374). It had stayed on b9037, so brew installs of 0.3.1, the Linux bottle included, did not get the fix for the memory kept after long inputs ([#28](https://github.com/AEndrix03/Graft/issues/28)). CI and the release now fail when a formula pin and its submodule differ.
 

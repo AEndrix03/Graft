@@ -1,4 +1,5 @@
 #include "graft/verify_internal.h"
+#include "graft/cpu.h"
 #include "graft/llama_backend.h"
 
 #include <ctype.h>
@@ -278,8 +279,9 @@ int mg_ce_try_enable(mg_verify_ctx_t *ctx) {
   ctx_params.n_batch = (uint32_t)ctx->cfg.embed_ctx_size;
   ctx_params.n_ubatch = (uint32_t)ctx->cfg.embed_ctx_size;
   ctx_params.n_seq_max = 1;
-  ctx_params.n_threads = ctx->cfg.embed_threads;
-  ctx_params.n_threads_batch = ctx->cfg.embed_threads;
+  ctx_params.n_threads = mg_cpu_cap_threads(ctx->cfg.embed_threads,
+                                            mg_cpu_available());
+  ctx_params.n_threads_batch = ctx_params.n_threads;
 
   ctx->ce.ctx = llama_init_from_model(ctx->ce.model, ctx_params);
   if (!ctx->ce.ctx || mg_llama_exec_start(&ctx->ce.exec) != 0) {

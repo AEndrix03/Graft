@@ -67,7 +67,7 @@ embedding:
 | Key | Effect |
 | --- | ------ |
 | `model_path` | Where to load the GGUF from. The Homebrew formula rewrites this to the Cellar location at install time. |
-| `threads` | OpenMP-style CPU pool used by llama.cpp. **More threads is not always faster** — graft's per-call workload is small. 4 is a strong default for laptops. Go up to your physical-core count if you're running concurrent clients (e.g. an integration on top of `/v1/match`). |
+| `threads` | OpenMP-style CPU pool used by llama.cpp. **More threads is not always faster** — graft's per-call workload is small. 4 is a strong default for laptops. Go up to your physical-core count if you're running concurrent clients (e.g. an integration on top of `/v1/match`). A value above the number of CPUs available to the daemon is lowered to that number: extra threads never help, and on macOS they made every call about 40 times slower. |
 | `ctx_size` | Context window the embedding model is configured with. BGE-M3 honours up to ~8 K tokens; inputs exceeding the context return an embedding error. |
 | `hardware_accel` | Offload all layers to GPU. Requires a GPU-enabled build. See "Local providers" below. |
 

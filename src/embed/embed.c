@@ -1,5 +1,6 @@
 /* requires llama built */
 #include "graft/embed.h"
+#include "graft/cpu.h"
 #include "graft/llama_backend.h"
 #include "graft/llama_exec.h"
 
@@ -217,6 +218,12 @@ static mg_err_t local_open(const char *model_path, int threads, int ctx_size,
   ctx_params.n_ubatch = (uint32_t)ctx_size;
   ctx_params.n_seq_max = (uint32_t)batch_size;
   if (batch_size > 1) ctx_params.kv_unified = true;
+  int cpus = mg_cpu_available();
+  if (mg_cpu_cap_threads(threads, cpus) != threads) {
+    fprintf(stderr, "embed: embedding.threads is %d but only %d CPU(s) are "
+            "available, using %d\n", threads, cpus, cpus);
+    threads = cpus;
+  }
   ctx_params.n_threads = threads;
   ctx_params.n_threads_batch = threads;
 

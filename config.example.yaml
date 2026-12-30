@@ -52,7 +52,8 @@ embedding:
   # [perf] CPU threads for the llama backend. [range] 1..physical-cores.
   # Higher = lower embed latency until you saturate memory bandwidth (typical
   # sweet spot: physical cores, NOT logical/SMT). Ignored when hardware_accel
-  # is true and the GPU offload covers all layers.
+  # is true and the GPU offload covers all layers. Values above the number of
+  # CPUs available to the daemon are lowered to that number.
   threads: 4
 
   # [perf][quality] Max tokens passed to the embedder per call. [range]

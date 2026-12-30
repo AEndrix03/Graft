@@ -96,7 +96,7 @@ http:
 | Key | Default | What it does |
 | --- | ------- | ------------ |
 | `model_path`     | `./models/bge-m3.gguf` | Where the GGUF model lives. Homebrew rewrites this to the Cellar path on install. |
-| `threads`        | `4` | llama.cpp CPU pool size for the embedding call. |
+| `threads`        | `4` | llama.cpp CPU pool size for the embedding call. Never more than the CPUs available to the daemon: a higher value is lowered to that number. |
 | `ctx_size`       | `8192` | Context window. BGE-M3 supports up to ~8 K tokens. |
 | `hardware_accel` | `false` | Offload all layers to GPU. **Requires** llama.cpp built with `-DGGML_CUDA=ON` or `-DGGML_HIP=ON`. Daemon refuses to start if mismatched. |
 
