@@ -11,7 +11,9 @@ to `## [x.y.z] - YYYY-MM-DD` and becomes the body of the GitHub Release.
 
 ## [Unreleased]
 
-Memory that comes to the agent: notes are found by the file being opened and the error just raised, with no search, and graft keeps count of the places where it had nothing to say.
+## [0.3.2] - 2026-12-31
+
+Memory that comes to the agent: notes are found by the file being opened and the error just raised, with no search, and graft keeps count of the places where it had nothing to say. The embedding provider can be chosen in the config, and `brew install` works again on macOS when `ccache` is installed.
 
 ### Added
 
@@ -203,7 +205,8 @@ Each adapter ships **skills** (when to search, when to save) and, where the harn
 - Glossary in `docs/concepts.md`, use cases in `docs/use-cases.md`.
 - Contributor guide in `CONTRIBUTING.md` with commit-msg policy (Conventional Commits, English ASCII subject ≤ 70 chars).
 
-[Unreleased]: https://github.com/AEndrix03/Graft/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/AEndrix03/Graft/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/AEndrix03/Graft/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/AEndrix03/Graft/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/AEndrix03/Graft/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/AEndrix03/Graft/compare/v0.1.1...v0.2.0
