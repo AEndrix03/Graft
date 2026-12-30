@@ -52,7 +52,8 @@ embedding:
   # [perf] CPU threads for the llama backend. [range] 1..physical-cores.
   # Higher = lower embed latency until you saturate memory bandwidth (typical
   # sweet spot: physical cores, NOT logical/SMT). Ignored when hardware_accel
-  # is true and the GPU offload covers all layers.
+  # is true and the GPU offload covers all layers. Values above the number of
+  # CPUs available to the daemon are lowered to that number.
   threads: 4
 
   # [perf][quality] Max tokens passed to the embedder per call. [range]
@@ -66,9 +67,16 @@ embedding:
   # ~ctx memory + one decode slot. 2-4 typical on multi-core hosts.
   instances: 1
 
-  # [perf] Offload all layers to the GPU. Requires llama.cpp built with
-  # -DGGML_CUDA=ON (NVIDIA) or -DGGML_HIP=ON (ROCm 6/7). 5-30x speedup on
-  # embed-heavy workloads; falls back to CPU if no compatible GPU is found.
+  # Local providers only. An explicit backend overrides hardware_accel.
+  # auto tries GPU first, then CPU. gpu requires a GPU-enabled build.
+  # disabled keeps text search and graph traversal but cannot insert or classify.
+  # backend: auto    # cpu | gpu | auto | disabled
+  cache_entries: 64  # 0..1024; zero also disables coalescing
+  lazy: false        # defer model load to the first uncached request
+  idle_seconds: 0    # 0..86400; zero keeps the model resident
+  batch_size: 1      # 1..8; values above 1 require instances: 1
+  fallback_lexical: false  # allow text search if inference fails
+  # Legacy flag. true strictly requires GPU support (Vulkan, CUDA or HIP).
   hardware_accel: false
 
 
@@ -120,6 +128,21 @@ verification:
   # share zero tokens with the query. [range] 0..0.2. 0.015 keeps a token of
   # overlap as a sanity check without blocking truly cross-language hits.
   sem_strong_lex_margin: 0.015
+
+  # [quality] Which rule decides the hit level of `query`.
+  #   legacy (default): the absolute thresholds above.
+  #   margin: how far the best candidate stands out from the other candidates
+  #     (s_vec - mean(s_vec of the others) + margin_lex_weight * s_lex). On a
+  #     real graph the cosine to an unrelated note is already ~0.68, so
+  #     absolute thresholds answer unanswerable questions; the margin does not.
+  #     Measured: precision of a STRONG hit 0.75 -> 0.88, STRONG on
+  #     unanswerable questions 75% -> 30%, right STRONG hits 73% -> 65% (+7%
+  #     as WEAK). No extra model call. See docs/retrieval/README.md.
+  # gate: margin
+  # margin_strong_min: 0.093
+  # margin_weak_min: 0.069
+  # margin_lex_weight: 0.5
+  # margin_select_lex_weight: 0.3
 
   # [quality] Alternative gate that decides STRONG/WEAK/NONE from the fused
   # rerank score instead of the boolean lex/sem rules above. When true, the
@@ -199,6 +222,12 @@ retrieval:
   # lexical lists off (vector-only retrieval). 0.1 was chosen on the bench
   # dev set; see bench/results/2026-10-06-lexical-weight.
   lexical_weight: 0.1
+
+  # [quality] RRF weight of the exact-key list: notes that name a file, a
+  # symbol, a --flag or an error code that the query names too. The list is
+  # empty for a query that names nothing, so plain questions are unaffected.
+  # [range] 0..1. 0 turns it off.
+  anchor_weight: 0.5
 
   # [perf] Cap on the secondary "fallback_retrieve" pass that fires when a
   # cache-MISS query needs to surface SOMETHING. [range] 1..top_k. Kept low to

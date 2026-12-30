@@ -269,7 +269,122 @@ static void test_texts(void) {
         "long body cut on a UTF-8 boundary");
 }
 
+static void test_json_object(void) {
+  const char *j = "{\"session_id\":\"abc\",\"tool_input\":{\"file_path\":\"C:\\\\r\\\\a.c\","
+                  "\"old_string\":\"x } \\\" {\",\"n\":{\"k\":[1,2]}},\"tool_name\":\"Edit\"}";
+  const char *o = NULL;
+  size_t n = 0;
+  char *v = NULL;
+  CHECK(mg_hook_json_object(j, strlen(j), "tool_input", &o, &n) == 0 && o && o[0] == '{' &&
+        o[n - 1] == '}', "object span found, braces in strings skipped");
+  CHECK(mg_hook_json_string(o, n, "file_path", &v) == 0 && v && !strcmp(v, "C:\\r\\a.c"),
+        "the span parses on its own");
+  free(v);
+  CHECK(mg_hook_json_object(j, strlen(j), "tool_name", &o, &n) == 1, "a string is not an object");
+  CHECK(mg_hook_json_object(j, strlen(j), "absent", &o, &n) == 1, "absent key");
+  CHECK(mg_hook_json_object("{}", 2, "tool_input", &o, &n) == 1, "empty object");
+  CHECK(mg_hook_json_object("[1]", 3, "tool_input", &o, &n) == -1, "not an object");
+  CHECK(mg_hook_json_object("{\"tool_input\":{\"a\":1", 19, "tool_input", &o, &n) == -1, "unterminated");
+}
+
+static void test_query_len(void) {
+  char p[1200];
+  size_t n;
+  CHECK(mg_hook_query_len("short prompt") == 12, "a short prompt is sent whole");
+  memset(p, 'a', sizeof(p) - 1);
+  p[sizeof(p) - 1] = '\0';
+  CHECK(mg_hook_query_len(p) == 400, "no sentence end: cut at the cap");
+  p[150] = '.'; p[151] = ' ';
+  p[300] = '?'; p[301] = '\n';
+  p[50] = '.';  p[51] = ' ';
+  CHECK(mg_hook_query_len(p) == 302, "cut after the last sentence that fits");
+  p[300] = 'a'; p[301] = 'a'; p[150] = 'a';
+  CHECK(mg_hook_query_len(p) == 400, "a sentence end too early is not used");
+  p[200] = '.';   /* "a.a": a dot inside a word (a file name, a version) */
+  CHECK(mg_hook_query_len(p) == 400, "a dot inside a word ends nothing");
+  p[398] = (char)0xc3; p[399] = (char)0xa8; p[400] = (char)0xc3; p[401] = (char)0xa8;
+  n = mg_hook_query_len(p);
+  CHECK(n == 400, "the cut does not split a UTF-8 character");
+  p[399] = (char)0xc3; p[400] = (char)0xa8; p[398] = 'a';
+  CHECK(mg_hook_query_len(p) == 399, "a character across the cap is left out");
+}
+
+static void test_command_key(void) {
+  char k[64];
+  mg_hook_command_key("ctest --output-on-failure", k, sizeof(k));
+  CHECK(!strcmp(k, "ctest"), "an option is not part of the command");
+  mg_hook_command_key("cd build && ctest -R foo", k, sizeof(k));
+  CHECK(!strcmp(k, "ctest"), "leading cd skipped");
+  mg_hook_command_key("  cd a; cd b && npm run build -- --watch", k, sizeof(k));
+  CHECK(!strcmp(k, "npm run"), "two words, several cd");
+  mg_hook_command_key("/usr/bin/git status --short", k, sizeof(k));
+  CHECK(!strcmp(k, "git status"), "no path on the program");
+  mg_hook_command_key("C:\\tools\\cmake.exe --build build", k, sizeof(k));
+  CHECK(!strcmp(k, "cmake.exe"), "Windows path");
+  mg_hook_command_key("python scripts/run.py", k, sizeof(k));
+  CHECK(!strcmp(k, "python"), "a path argument is not part of the command");
+  mg_hook_command_key("make|tee log", k, sizeof(k));
+  CHECK(!strcmp(k, "make"), "stops at a pipe");
+  mg_hook_command_key("", k, sizeof(k));
+  CHECK(k[0] == '\0', "empty command");
+  mg_hook_command_key(NULL, k, sizeof(k));
+  CHECK(k[0] == '\0', "NULL command");
+  mg_hook_command_key("cd somewhere", k, sizeof(k));
+  CHECK(!strcmp(k, "cd somewhere"), "a lone cd is the command");
+  mg_hook_command_key("gradlew assembleDebug", k, 6);
+  CHECK(strlen(k) < 6, "truncated, terminated");
+}
+
+static void test_tool_texts(void) {
+  const char *ids[2] = { "aaaa", "bbbb" };
+  const char *titles[2] = { "First title", "Second title" };
+  const char *states[2] = { "active", "stale" };
+  char buf[1024];
+  size_t n;
+  CHECK(mg_hook_notes_text("src/a.c", ids, titles, states, 0, buf, sizeof(buf)) == 0, "no notes: silent");
+  n = mg_hook_notes_text("src/a.c", ids, titles, states, 2, buf, sizeof(buf));
+  CHECK(n == strlen(buf) && strstr(buf, "mention src/a.c") && strstr(buf, "\n[aaaa] First title") &&
+        strstr(buf, "\n[bbbb] (stale) Second title"), "titles listed, stale marked");
+  CHECK(!strstr(buf, "(stale) First"), "an active note carries no mark");
+  states[0] = NULL;
+  n = mg_hook_notes_text("this error", ids, titles, states, 1, buf, 40);
+  CHECK(n == 39 && strlen(buf) == 39, "truncated, terminated");
+
+  n = mg_hook_gap_text("src/a.c", 3, buf, sizeof(buf));
+  CHECK(n == strlen(buf) && strstr(buf, "no stored note covers src/a.c") && strstr(buf, "3 times") &&
+        strstr(buf, "--source file:src/a.c") && strstr(buf, "graft gaps dismiss src/a.c"),
+        "gap reminder names the file, the count and both ways out");
+  n = mg_hook_fixed_text("npm run", buf, sizeof(buf));
+  CHECK(n == strlen(buf) && strstr(buf, "`npm run` failed earlier") && strstr(buf, "/memoryze"),
+        "failed-then-fixed reminder");
+  n = mg_hook_hint_text("abcd", "A title", "stale", buf, sizeof(buf));
+  CHECK(n == strlen(buf) && strstr(buf, "weak match") && strstr(buf, "graft get abcd") &&
+        strstr(buf, "\n[abcd] (stale) A title"), "weak hint: title and id, no body");
+}
+
+static void test_session_file(void) {
+  const char *path = "./test_status_session.tsv";
+  remove(path);
+  CHECK(!mg_hook_session_has(path, 'n', "abc") && mg_hook_session_count(path, 'n') == 0,
+        "no file: nothing known");
+  mg_hook_session_add(path, 'n', "abc");
+  mg_hook_session_add(path, 'r', "src/a.c");
+  mg_hook_session_add(path, 'x', "npm\trun\nbuild");
+  mg_hook_session_add(path, 'n', "abcd");
+  CHECK(mg_hook_session_has(path, 'n', "abc") && mg_hook_session_has(path, 'n', "abcd"), "added values found");
+  CHECK(!mg_hook_session_has(path, 'n', "ab") && !mg_hook_session_has(path, 'r', "abc"),
+        "whole value, same tag");
+  CHECK(mg_hook_session_has(path, 'x', "npmrunbuild"), "separators cannot break a line");
+  CHECK(mg_hook_session_count(path, 'n') == 2 && mg_hook_session_count(path, 'g') == 0, "count by tag");
+  remove(path);
+}
+
 int main(void) {
+  test_json_object();
+  test_query_len();
+  test_command_key();
+  test_tool_texts();
+  test_session_file();
   test_plan_quiet();
   test_plan_bootstrap();
   test_plan_maintenance();

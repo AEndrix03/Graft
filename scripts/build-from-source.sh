@@ -222,7 +222,7 @@ LLAMA_LIB_GLOB=(third_party/llama.cpp/build/bin/libllama* third_party/llama.cpp/
 LLAMA_BUILT=0
 for f in "${LLAMA_LIB_GLOB[@]}"; do [ -e "$f" ] && LLAMA_BUILT=1 && break; done
 
-# GPU backend selection: opt-in via GRAFT_GPU={cuda,hip,none}. Default none
+# GPU backend selection: opt-in via GRAFT_GPU={cuda,hip,vulkan,none}. Default none
 # (CPU build). Set to cuda for NVIDIA, hip for AMD ROCm 6 or 7.
 GPU_BACKEND="${GRAFT_GPU:-none}"
 GPU_FLAGS=()
@@ -232,11 +232,17 @@ case "$GPU_BACKEND" in
   cuda)
     GPU_FLAGS=(-DGGML_CUDA=ON)
     ;;
+  vulkan)
+    GPU_FLAGS=(-DGGML_VULKAN=ON)
+    if [ "$LLAMA_BUILT" = 1 ] && ! grep -q '^GGML_VULKAN:BOOL=ON' third_party/llama.cpp/build/CMakeCache.txt; then
+      fail "Existing llama.cpp build lacks Vulkan. Use a fresh build directory or see docs/embeddings."
+    fi
+    ;;
   hip|rocm)
     GPU_FLAGS=(-DGGML_HIP=ON)
     ;;
   *)
-    fail "GRAFT_GPU='$GPU_BACKEND' invalid. Use cuda, hip, or none."
+    fail "GRAFT_GPU='$GPU_BACKEND' invalid. Use cuda, hip, vulkan, or none."
     ;;
 esac
 

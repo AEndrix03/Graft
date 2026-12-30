@@ -20,6 +20,14 @@ graft retrieve "<text>" --top-k 10
 graft explore  "<text>" --keyword K1 --keyword K2 --depth 3
 ```
 
+By name, when you touch a file or hit an error (exact match, no embedding):
+
+```
+graft about --file <path>
+graft about <symbol>
+graft about --text "<error message>"
+```
+
 ## Use it AFTER successfully solving non-trivial problems
 
 ```

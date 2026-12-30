@@ -22,6 +22,7 @@
 #include "graft/error.h"
 #include "graft/rerank.h"
 #include "graft/verify.h"
+#include "graft/recall.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -29,10 +30,12 @@
 #include <stdint.h>
 
 #define MG_RETRIEVE_PER_LIST_K   50
-#define MG_RETRIEVE_MAX_CAND    (3 * MG_RETRIEVE_PER_LIST_K)
+#define MG_RETRIEVE_MAX_CAND    (4 * MG_RETRIEVE_PER_LIST_K)
 #define MG_RETRIEVE_MAX_TOP_K    256
 #define MG_RETRIEVE_MAX_KW_PER   32
 #define MG_RETRIEVE_MAX_DISTINCT_KW 256
+/* a key carried by more notes than this is a topic, not a pointer */
+#define MG_RETRIEVE_ANCHOR_MAX_DF 8
 
 typedef struct {
     mg_node_id_t id;
@@ -143,7 +146,7 @@ mg_err_t mg_retrieve_run_rrf(mg_ctx_t *ctx,
     /* The BM25 lists match any query token (OR), so on their own they are
      * noisy: a generic word can rank an unrelated note first. They vote as a
      * tie-breaker below the vector list (bench/results/2026-10-06-lexical-weight). */
-    const float lex_w = ctx->config->lexical_weight > 0.0f
+    const float lex_w = !q ? 1.0f : ctx->config->lexical_weight > 0.0f
                         ? ctx->config->lexical_weight : 0.0f;
 
     mg_node_score_t r_vec[MG_RETRIEVE_PER_LIST_K];
@@ -152,8 +155,8 @@ mg_err_t mg_retrieve_run_rrf(mg_ctx_t *ctx,
     int n_vec = 0, n_sum = 0, n_det = 0;
 
     mg_err_t e;
-    e = mg_storage_vector_topk(ctx->storage, q,
-                               MG_RETRIEVE_PER_LIST_K, r_vec, &n_vec);
+    e = q ? mg_storage_vector_topk(ctx->storage, q,
+                               MG_RETRIEVE_PER_LIST_K, r_vec, &n_vec) : MG_OK;
     if (e != MG_OK) { n_vec = 0; }
 
     if (lex_w > 0.0f) {
@@ -166,11 +169,37 @@ mg_err_t mg_retrieve_run_rrf(mg_ctx_t *ctx,
         if (e != MG_OK) { n_det = 0; }
     }
 
+    /* Exact keys in the question (a file name, a symbol, a flag, an error
+     * code): the notes that carry them, by indexed equality. Most questions
+     * have none and this list is then empty and free; when one is there, it
+     * names the note far better than any similarity does. */
+    mg_node_score_t r_anc[MG_RETRIEVE_PER_LIST_K];
+    int n_anc = 0;
+    const float anc_w = ctx->config->anchor_weight > 0.0f ? ctx->config->anchor_weight : 0.0f;
+    if (anc_w > 0.0f) {
+        mg_anchor_list_t keys = {0};
+        if (mg_anchors_from_text(text, &keys) == 0 && keys.n > 0u) {
+            mg_anchor_hit_t hits[MG_RETRIEVE_PER_LIST_K];
+            if (mg_storage_anchor_lookup(ctx->storage, (const char *const *)keys.items, keys.n,
+                                         NULL, MG_RETRIEVE_ANCHOR_MAX_DF, hits,
+                                         MG_RETRIEVE_PER_LIST_K, &n_anc) == MG_OK) {
+                for (int i = 0; i < n_anc; i++) {
+                    memcpy(r_anc[i].id, hits[i].id, MG_NODE_ID_BYTES);
+                    r_anc[i].score = hits[i].score;
+                }
+            } else {
+                n_anc = 0;
+            }
+        }
+        mg_anchor_list_free(&keys);
+    }
+
     mg_cand_t cands[MG_RETRIEVE_MAX_CAND];
     int n_cands = 0;
     apply_rrf(cands, &n_cands, r_vec, n_vec, k_const, 1.0f);
     apply_rrf(cands, &n_cands, r_sum, n_sum, k_const, lex_w);
     apply_rrf(cands, &n_cands, r_det, n_det, k_const, lex_w);
+    apply_rrf(cands, &n_cands, r_anc, n_anc, k_const, anc_w);
 
     qsort(cands, (size_t)n_cands, sizeof(cands[0]), cmp_cand_rrf_desc);
 
@@ -257,6 +286,10 @@ mg_err_t mg_retrieve_run_rrf(mg_ctx_t *ctx,
     /* Write the outer map with two keys. */
     mpack_build_map(w);
 
+    if (!q) {
+        mpack_write_cstr(w, "mode");
+        mpack_write_cstr(w, "lexical");
+    }
     /* "results" array */
     mpack_write_cstr(w, "results");
     mpack_build_array(w);
@@ -354,9 +387,9 @@ mg_err_t mg_op_retrieve(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result
 
     mg_embedding_t q;
     mg_err_t e = mg_embed_text(ctx->embed, text, q);
-    if (e != MG_OK) { free(text); return e; }
+    if (e != MG_OK && !mg_embed_lexical(ctx->config, e)) { free(text); return e; }
 
-    e = mg_retrieve_run_rrf(ctx, text, q, top_k, result);
+    e = mg_retrieve_run_rrf(ctx, text, e == MG_OK ? q : NULL, top_k, result);
     free(text);
     return e;
 }

@@ -38,6 +38,9 @@ mg_err_t mg_op_maintain_apply_safe(mg_ctx_t *ctx, mpack_node_t args, mpack_write
 mg_err_t mg_op_maintain_resolve(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result);
 mg_err_t mg_op_maintain_log(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result);
 mg_err_t mg_op_maintain_status(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result);
+/* Context recall (src/retrieve/about.c): lookups by exact key, gap ledger. */
+mg_err_t mg_op_about(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result);
+mg_err_t mg_op_gaps(mg_ctx_t *ctx, mpack_node_t args, mpack_writer_t *result);
 
 /* Parses the optional "sources" array of an insert request into storage
  * records stamped with observed_at. Each element is either a map

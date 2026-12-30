@@ -24,7 +24,9 @@
 #include "graft/error.h"
 #include "mpack.h"
 #include "graft/source.h"
+#include "graft/anchor.h"
 #include "client.h"
+#include "autostart.h"
 #include "sources.h"
 #include "project.h"
 #include "maintain.h"
@@ -100,7 +102,11 @@ static void print_usage(FILE *out) {
         "  graft get <hex_id> [--markdown]\n"
         "  graft delete <hex_id>\n"
         "  graft classify --title T\n"
+        "  graft about [KEY]... [--file PATH]... [--text T] [--root DIR] [--top-k N] [--note-gap]\n"
+        "                  (notes by exact key: a file, a symbol, a flag; no embedding)\n"
+        "  graft gaps [--all] [--root DIR] [--limit N] | graft gaps dismiss KEY\n"
         "  graft stats\n"
+        "  graft status --resources | graft benchmark embedding | graft embedding providers\n"
         "  graft consolidate\n"
         "  graft sources diff [--root DIR] [--changed-only]\n"
         "  graft sources refresh <hex_id> [--root DIR]\n"
@@ -112,7 +118,7 @@ static void print_usage(FILE *out) {
         "  graft maintain resolve [<candidate-id>] --action A [--node ID] [--by ID] [--note T]\n"
         "  graft maintain log [--limit N] [--node ID]\n"
         "  graft status [--root DIR]\n"
-        "  graft hook session-start|prompt   (Claude Code plugin hooks; JSON on stdin)\n"
+        "  graft hook session-start|prompt|tool   (Claude Code plugin hooks; JSON on stdin)\n"
         "  graft analytics [--since 7d|24h] [--seconds-per-hit 60]\n"
         "  graft profile <list|current|add|remove|set|import|export> ...\n"
         "  graft setup [claudecode|codex|opencode]   (default: every agent found)\n"
@@ -343,6 +349,8 @@ static int mg_is_option(const char *arg) {
     return arg[0] == '-' && arg[1] == '-';
 }
 
+static int mg_cli_project(const char *dir, char *root, size_t root_cap, char *project, size_t project_cap);
+
 static int build_insert(int argc, char **argv, mpack_writer_t *w) {
     const char *title = NULL, *body = NULL;
     const char *author_flag = NULL;
@@ -388,11 +396,19 @@ static int build_insert(int argc, char **argv, mpack_writer_t *w) {
         }
     }
     char *author = mg_resolve_author(author_flag);
+    /* the repository the note is written in, for recall by context */
+    char proj_root[4096], project[4096];
+    int has_project = mg_cli_project(".", proj_root, sizeof(proj_root), project, sizeof(project)) == 0;
     int n_fields = 3
                  + (author      ? 1 : 0)
                  + (expires_at > 0 ? 1 : 0)
-                 + (n_srcs > 0 ? 1 : 0);
+                 + (n_srcs > 0 ? 1 : 0)
+                 + (has_project ? 1 : 0);
     mpack_start_map(w, (uint32_t)n_fields);
+    if (has_project) {
+        mpack_write_cstr(w, "project");
+        mpack_write_cstr(w, project);
+    }
     mpack_write_cstr(w, "title"); mpack_write_cstr(w, title ? title : "");
     mpack_write_cstr(w, "body");  mpack_write_cstr(w, body  ? body  : "");
     mpack_write_cstr(w, "keywords");
@@ -427,6 +443,94 @@ static int build_insert(int argc, char **argv, mpack_writer_t *w) {
     }
     mpack_finish_map(w);
     free(author);
+    return 0;
+}
+
+/* The project of a directory, for scoping: only a real repository counts,
+ * so notes written from a scratch folder stay unscoped. */
+static int mg_cli_project(const char *dir, char *root, size_t root_cap, char *project, size_t project_cap) {
+    char probe[4200];
+    FILE *f;
+    if (mg_source_resolve_project(dir, root, root_cap, project, project_cap) != 0) return -1;
+    snprintf(probe, sizeof(probe), "%s/.git/HEAD", root);
+    f = fopen(probe, "rb");
+    if (!f) {
+        /* a worktree or submodule has a `.git` file instead of a directory */
+        snprintf(probe, sizeof(probe), "%s/.git", root);
+        f = fopen(probe, "rb");
+    }
+    if (!f) return -1;
+    fclose(f);
+    return 0;
+}
+
+/* graft about [KEY]... [--file PATH]... [--text T] [--root DIR] [--top-k N] [--note-gap] */
+static int build_about(int argc, char **argv, mpack_writer_t *w) {
+    const char *keys[MG_CLI_MAX_KEYWORDS], *files[MG_CLI_MAX_KEYWORDS];
+    const char *text = NULL, *dir = ".";
+    char root[4096], project[4096];
+    int n_keys = 0, n_files = 0, top_k = 0, note_gap = 0, has_project;
+    for (int i = 2; i < argc; i++) {
+        if      (!strcmp(argv[i], "--file") && i + 1 < argc && n_files < MG_CLI_MAX_KEYWORDS) files[n_files++] = argv[++i];
+        else if (!strcmp(argv[i], "--text") && i + 1 < argc) text = argv[++i];
+        else if (!strcmp(argv[i], "--root") && i + 1 < argc) dir = argv[++i];
+        else if (!strcmp(argv[i], "--top-k") && i + 1 < argc) top_k = mg_parse_int("--top-k", argv[++i]);
+        else if (!strcmp(argv[i], "--note-gap")) note_gap = 1;
+        else if (mg_is_option(argv[i])) mg_reject_arg("about", argv[i]);
+        else if (n_keys < MG_CLI_MAX_KEYWORDS) keys[n_keys++] = argv[i];
+    }
+    if (n_keys + n_files == 0 && !text) {
+        fprintf(stderr, "graft about: give a key, --file PATH or --text T\n");
+        exit(2);
+    }
+    has_project = mg_cli_project(dir, root, sizeof(root), project, sizeof(project)) == 0;
+    /* a miss is only worth remembering for one concrete thing */
+    note_gap = note_gap && (n_keys + n_files == 1) && !text;
+    mpack_start_map(w, (uint32_t)(2 + (text ? 1 : 0) + (has_project ? 1 : 0) + (top_k > 0 ? 1 : 0) +
+                                  (note_gap ? 2 : 0)));
+    mpack_write_cstr(w, "keys");
+    mpack_start_array(w, (uint32_t)n_keys);
+    for (int i = 0; i < n_keys; i++) mpack_write_cstr(w, keys[i]);
+    mpack_finish_array(w);
+    mpack_write_cstr(w, "files");
+    mpack_start_array(w, (uint32_t)n_files);
+    for (int i = 0; i < n_files; i++) mpack_write_cstr(w, files[i]);
+    mpack_finish_array(w);
+    if (text)        { mpack_write_cstr(w, "text");    mpack_write_cstr(w, text); }
+    if (has_project) { mpack_write_cstr(w, "project"); mpack_write_cstr(w, project); }
+    if (top_k > 0)   { mpack_write_cstr(w, "top_k");   mpack_write_int(w, top_k); }
+    if (note_gap) {
+        char rel[1024];
+        const char *gap = keys[0];
+        if (n_files) {
+            mg_anchor_rel_path(has_project ? root : "", files[0], rel, sizeof(rel));
+            gap = rel;
+        }
+        mpack_write_cstr(w, "gap_key");  mpack_write_cstr(w, gap);
+        mpack_write_cstr(w, "gap_kind"); mpack_write_cstr(w, n_files ? "file" : "symbol");
+    }
+    mpack_finish_map(w);
+    return 0;
+}
+
+/* graft gaps [--all] [--root DIR] [--limit N] | graft gaps dismiss KEY */
+static int build_gaps(int argc, char **argv, mpack_writer_t *w) {
+    const char *dir = ".", *dismiss = NULL;
+    char root[4096], project[4096];
+    int all = 0, limit = 0, has_project;
+    for (int i = 2; i < argc; i++) {
+        if      (!strcmp(argv[i], "--all")) all = 1;
+        else if (!strcmp(argv[i], "--root") && i + 1 < argc) dir = argv[++i];
+        else if (!strcmp(argv[i], "--limit") && i + 1 < argc) limit = mg_parse_int("--limit", argv[++i]);
+        else if (!strcmp(argv[i], "dismiss") && i + 1 < argc && !dismiss) dismiss = argv[++i];
+        else mg_reject_arg("gaps", argv[i]);
+    }
+    has_project = !all && mg_cli_project(dir, root, sizeof(root), project, sizeof(project)) == 0;
+    mpack_start_map(w, (uint32_t)((has_project ? 1 : 0) + (limit > 0 ? 1 : 0) + (dismiss ? 1 : 0)));
+    if (has_project) { mpack_write_cstr(w, "project"); mpack_write_cstr(w, project); }
+    if (limit > 0)   { mpack_write_cstr(w, "limit");   mpack_write_int(w, limit); }
+    if (dismiss)     { mpack_write_cstr(w, "dismiss"); mpack_write_cstr(w, dismiss); }
+    mpack_finish_map(w);
     return 0;
 }
 
@@ -577,7 +681,13 @@ int main(int argc, char **argv) {
     if (!strcmp(cmd, "upgrade")) {
         return mg_upgrade_cmd(argc, argv);
     }
-    mg_upgrade_auto();
+    if (argc == 3 && !strcmp(cmd, "benchmark") && !strcmp(argv[2], "embedding"))
+        return mg_embedding_tool(1);
+    if (argc == 3 && !strcmp(cmd, "embedding") && !strcmp(argv[2], "providers"))
+        return mg_embedding_tool(0);
+    int resources = argc == 3 && !strcmp(cmd, "status") && !strcmp(argv[2], "--resources");
+    if (resources) cmd = "stats";
+    else mg_upgrade_auto();
     /* `view` opens the browser at the daemon's HTTP layer, auto-building
      * the viewer SPA (npm install + npm run build) on first run. */
     if (!strcmp(cmd, "view")) return mg_view_cmd(argc, argv);
@@ -617,6 +727,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(cmd, "get"))         build_rc = build_get     (argc, argv, &w);
     else if (!strcmp(cmd, "delete"))      build_rc = build_get     (argc, argv, &w);
     else if (!strcmp(cmd, "classify"))    build_rc = build_classify(argc, argv, &w);
+    else if (!strcmp(cmd, "about"))       build_rc = build_about   (argc, argv, &w);
+    else if (!strcmp(cmd, "gaps"))        build_rc = build_gaps    (argc, argv, &w);
     else if (!strcmp(cmd, "stats"))       build_rc = build_empty   (&w);
     else if (!strcmp(cmd, "consolidate")) build_rc = build_empty   (&w);
     else {
@@ -639,7 +751,8 @@ int main(int argc, char **argv) {
 
     void  *resp     = NULL;
     size_t resp_len = 0;
-    int xrc = mg_cli_exchange(req, req_len, &resp, &resp_len);
+    int xrc = mg_cli_exchange_opts(req, req_len, &resp, &resp_len,
+                                   resources ? MG_CLI_NO_AUTOSTART : 0);
     free(req);
     if (xrc != 0) return 1;
 

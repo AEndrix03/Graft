@@ -34,7 +34,9 @@ typedef enum {
   MG_OP_MAINTAIN_APPLY_SAFE,
   MG_OP_MAINTAIN_RESOLVE,
   MG_OP_MAINTAIN_LOG,
-  MG_OP_MAINTAIN_STATUS
+  MG_OP_MAINTAIN_STATUS,
+  MG_OP_ABOUT,
+  MG_OP_GAPS
 } mg_op_t;
 
 mg_err_t mg_wire_op_from_string(const char *s, mg_op_t *out);

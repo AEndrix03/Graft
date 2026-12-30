@@ -33,8 +33,8 @@ class Graft < Formula
 
   resource "llama.cpp" do
     url "https://github.com/ggerganov/llama.cpp.git",
-        tag:      "b9037",
-        revision: "bbeb89d76c41bc250f16e4a6fefcc9b530d6e3f3"
+        tag:      "b12374",
+        revision: "9183a552e5fdcbdb5243f187f3a63204eca7dba9"
   end
 
   resource "mpack" do
@@ -67,11 +67,14 @@ class Graft < Formula
     stage_resource "sqlite-vec", buildpath/"third_party/sqlite-vec"
 
     rpath_token = OS.mac? ? "@loader_path" : "$ORIGIN"
+    # GGML_CCACHE=OFF: brew keeps ccache off PATH, but CMake still finds an
+    # installed one and ggml would then call a bare "ccache" that is not there.
     llama_args = %W[
       -S third_party/llama.cpp
       -B third_party/llama.cpp/build
       -DBUILD_SHARED_LIBS=ON
       -DGGML_NATIVE=OFF
+      -DGGML_CCACHE=OFF
       -DLLAMA_CURL=OFF
       -DLLAMA_BUILD_SERVER=OFF
       -DLLAMA_BUILD_TOOLS=OFF

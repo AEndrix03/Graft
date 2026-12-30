@@ -30,6 +30,8 @@ jobs:
           submodules: recursive
       - name: Plugin manifests match VERSION
         run: bash scripts/check-plugin-version.sh
+      - name: Formula pins match submodules
+        run: bash scripts/check-formula-pins.sh
       - name: Install dependencies
         run: |
           sudo apt-get update

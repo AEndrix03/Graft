@@ -49,8 +49,18 @@ counts files that changed as of the last scan, not now - `graft sources diff` is
 the fresh (and costlier) check.
 
 **Before substantial work: recall.** See *When to search* below. On Claude Code
-the plugin's prompt hook may already have put a `STRONG` note in your context
-("graft memory: ..."); treat it like any `STRONG` hit - read it, check it.
+the plugin's hooks may already have put memory in your context ("graft memory:
+..."): a `STRONG` note with its body on a prompt, one title line for a weaker
+match, or the titles of the notes linked to the file you are about to read or
+edit, or to the error a command just raised. Treat a body like any `STRONG` hit
+- read it, check it. For a title line, `graft get <id>` only when the title fits
+what you are doing: a title costs you nothing to ignore.
+
+**When you touch a file or a symbol: ask about it by name.** `graft about --file
+<path>` and `graft about <symbol>` return the notes that mention exactly that
+file, function, flag or error code. It is an index lookup with no embedding, so
+it is the cheapest call graft has and the most precise one: use it before you
+change code you did not write in this session.
 
 **During work: repair what is wrong, immediately.** When a note you recalled is
 contradicted by the code, the docs or the user, insert the corrected note and
@@ -71,6 +81,20 @@ fixes and gotchas, new invariants, reusable procedures - see *Writing back* belo
 with `--source file:<path>` whenever the note is derived from a file. Not the
 chain of thought, not the transcript, not what the code already says.
 
+**Fill the gaps you are standing in.** Nobody asks you to: this is the part of
+the loop that is yours alone. A lookup by file or symbol that finds nothing is
+counted (`graft gaps` lists them for this project, most missed first). When your
+work goes through one of those places and you come out knowing something a later
+session would have to rediscover, save it before you finish, with `--source
+file:<path>` so the note closes the gap. The hooks remind you at two moments,
+because they are the ones where you hold knowledge nobody else has: when you edit
+a file that was worked on before and still has no note ("graft: no stored note
+covers ..."), and when a command that failed earlier in the session works again
+("graft: `...` failed earlier ..."). Act on the reminder or decide it is not
+worth a note; `graft gaps dismiss <key>` records the second. Then, at the end of
+the work, the second pass of `/memoryze` (*what else is worth keeping*) applies
+even when the user never asked you to save anything.
+
 **Stay out of the way.** Normal operation is silent apart from the one-line
 recap. Bring graft to the user only when it is broken (install, daemon, model),
 when you suspect data loss or corruption, or when an irreversible action cannot be
@@ -78,8 +102,9 @@ decided from the context. The manual skills (`/recall`, `/memoryze`, `/learn`,
 `/memory-audit`) remain for the user who wants to drive by hand or debug.
 
 **Opting out of the hooks** (Claude Code plugin): `GRAFT_HOOKS=0` in the
-environment (or in `settings.json` `env`) turns both off, `GRAFT_HOOK_PROMPT=0`
-only the per-prompt lookup.
+environment (or in `settings.json` `env`) turns all of them off,
+`GRAFT_HOOK_PROMPT=0` only the per-prompt lookup, `GRAFT_HOOK_TOOL=0` only the
+lookups and reminders around tool calls.
 
 ## How much to trust a hit
 
@@ -99,6 +124,9 @@ without verifying it first; when you confirm or correct it, `restore` or superse
 
 Query graft the way you query a search engine, not the way you talk to a person.
 
+- **By name when you have one.** A file, a function, a flag, an error code:
+  `graft about` finds the notes that mention exactly that, and never returns a
+  merely similar one.
 - **Short.** 3-8 words. `angular signal untracked reactivity`, not
   "why doesn't my Angular component refresh when I change the document?"
 - **Nouns over sentences.** Technology, symptom, subject. Drop articles, drop
@@ -141,6 +169,13 @@ questions already answered by code on screen.
 At the end of a piece of work, ask one question: **was everything I just figured
 out already in the graph?** If not, insert the missing notes. More than one is
 normal - a session that produced a fix, a gotcha and a decision produces three.
+
+Then ask a second one: **if someone had to analyse this again from zero, what
+would they have to rediscover?** The dead ends, the cause found the slow way, the
+number measured, the question still open. Those are not "the answer", so they are
+the first thing a recap forgets and the first thing the next session pays for.
+`/memoryze` has the checklist (*Second pass*). Do this on your own initiative:
+the user asked for the work, not for the note, and will not ask for it later.
 
 Write a note when you have:
 
@@ -247,6 +282,8 @@ Resolution: `$GRAFT_PROFILE`, else `default`. No global state file.
 | Ranked hybrid results | `graft retrieve "<text>" --top-k 5` |
 | Graph walk from keywords | `graft explore "<text>" --keyword K --depth 2 --beam 5` |
 | Suggested keywords for a title | `graft classify --title "<text>"` |
+| Notes about a file, symbol, flag or error code (no embedding) | `graft about --file <path>` / `graft about <key>` / `graft about --text "<error>"` |
+| Places with no memory yet | `graft gaps` (`graft gaps dismiss <key>` to drop one) |
 | Full node by id | `graft get <hex_id>` |
 | Save a note | `graft insert --title T --body B --keyword K` |
 | Save with provenance | `graft insert ... --source file:<path>` |

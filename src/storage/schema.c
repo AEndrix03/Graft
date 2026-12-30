@@ -197,3 +197,31 @@ const char *mg_storage_schema_v5_sql(void) {
     "  note TEXT"
     ");";
 }
+
+/* v6: context recall (include/graft/recall.h). Additive like v4 and v5.
+ * node_anchors is derived from each node's title and body and rebuilt when
+ * the extraction rules change; node_scope is the project a node was
+ * written in; gaps counts lookups by file or symbol that found no note. */
+const char *mg_storage_schema_v6_sql(void) {
+  return
+    "CREATE TABLE IF NOT EXISTS node_anchors ("
+    "  node_id BLOB NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,"
+    "  anchor TEXT NOT NULL,"
+    "  PRIMARY KEY (node_id, anchor)"
+    ") WITHOUT ROWID;"
+    "CREATE INDEX IF NOT EXISTS idx_anchor ON node_anchors(anchor);"
+    "CREATE TABLE IF NOT EXISTS node_scope ("
+    "  node_id BLOB PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,"
+    "  project TEXT NOT NULL"
+    ");"
+    "CREATE INDEX IF NOT EXISTS idx_scope_project ON node_scope(project);"
+    "CREATE TABLE IF NOT EXISTS gaps ("
+    "  project TEXT NOT NULL DEFAULT '',"
+    "  kind TEXT NOT NULL,"
+    "  key TEXT NOT NULL,"
+    "  misses INTEGER NOT NULL DEFAULT 1,"
+    "  first_ts INTEGER NOT NULL,"
+    "  last_ts INTEGER NOT NULL,"
+    "  PRIMARY KEY (project, kind, key)"
+    ");";
+}

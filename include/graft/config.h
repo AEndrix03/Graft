@@ -14,7 +14,10 @@ typedef struct {
   int   embed_threads;
   int   embed_ctx_size;
   int   embed_instances;
-  bool  hardware_accel;          /* offload model to GPU (CUDA/ROCm) — requires llama.cpp built with the matching backend */
+  char  embed_backend[16]; /* empty preserves hardware_accel */
+  int   embed_cache_entries, embed_idle_seconds, embed_batch_size;
+  bool  embed_lazy, embed_fallback_lexical;
+  bool  hardware_accel;          /* offload model to GPU (Vulkan/CUDA/ROCm) — requires llama.cpp built with the matching backend */
 
   /* verification (feature flags) */
   bool  cross_encoder_enabled;
@@ -33,12 +36,18 @@ typedef struct {
   bool  verify_use_fused_gate;         /* if true, gate STRONG/WEAK on fused score instead of boolean rules */
   float verify_strong_min_fused;       /* fused-score floor for STRONG when use_fused_gate */
   float verify_weak_min_fused;         /* fused-score floor for WEAK when use_fused_gate */
+  bool  verify_gate_margin;            /* query gate on the candidate's margin over its neighbours instead of absolute cosines */
+  float verify_margin_strong_min;      /* margin floor for STRONG when gate = margin */
+  float verify_margin_weak_min;        /* margin floor for WEAK when gate = margin */
+  float verify_margin_lex_weight;      /* weight of s_lex inside the margin */
+  float verify_margin_select_lex;      /* weight of s_lex when choosing among the candidates */
 
   /* retrieval */
   int   retrieve_top_k;
   int   rrf_k_const;
   float lexical_weight;         /* RRF weight of each BM25 list; the vector list weighs 1 */
   int   query_fallback_top_k;   /* cap on results returned in query MISS fallback_retrieve */
+  float anchor_weight;          /* RRF weight of the exact-key list (identifiers, paths, flags in the query); 0 = off */
 
   /* rerank — second-stage reranker over RRF output */
   bool  rerank_enabled;         /* default false; when false retrieve output is RRF-ordered */

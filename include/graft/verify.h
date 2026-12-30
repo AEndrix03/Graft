@@ -19,6 +19,7 @@ typedef struct {
   float    s_jaccard;   /* trigram overlap [0,1] */
   float    s_ce;        /* cross-encoder, NaN se disabilitato */
   float    s_nli;       /* entailment via CE with nli template, NaN se disabilitato */
+  float    s_margin;    /* margin over the other candidates; NaN unless the query gate is `margin` */
   mg_hit_t hit_level;
 } mg_verify_signals_t;
 

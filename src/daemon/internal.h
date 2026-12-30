@@ -2,6 +2,9 @@
 #define MG_DAEMON_INTERNAL_H
 
 #include "graft/error.h"
+#include "graft/config.h"
+int mg_benchmark_embedding(const mg_config_t *cfg);
+int mg_embedding_providers(void);
 #include <stddef.h>
 
 /* Cross-platform AF_UNIX socket helpers shared by the daemon and the CLI. */

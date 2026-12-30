@@ -74,6 +74,12 @@ static void test_defaults(void) {
   expect_float(cfg.verify_lex_strong_min_vec,    0.7f,   0.001f, "default verify_lex_strong_min_vec");
   expect_float(cfg.verify_sem_strong_min_vec,    0.75f,  0.001f, "default verify_sem_strong_min_vec");
   expect_float(cfg.verify_sem_strong_lex_margin, 0.015f, 0.001f, "default verify_sem_strong_lex_margin");
+  expect_int(!cfg.verify_gate_margin, "default gate is legacy");
+  expect_float(cfg.verify_margin_strong_min, 0.093f, 0.0005f, "default verify_margin_strong_min");
+  expect_float(cfg.verify_margin_weak_min,   0.069f, 0.0005f, "default verify_margin_weak_min");
+  expect_float(cfg.verify_margin_lex_weight, 0.5f,   0.001f,  "default verify_margin_lex_weight");
+  expect_float(cfg.verify_margin_select_lex, 0.3f,   0.001f,  "default verify_margin_select_lex");
+  expect_float(cfg.anchor_weight,            0.5f,   0.001f,  "default anchor_weight");
   expect_int(!cfg.verify_use_fused_gate, "default verify_use_fused_gate=false");
   expect_float(cfg.verify_strong_min_fused, 0.7f, 0.001f, "default verify_strong_min_fused");
   expect_float(cfg.verify_weak_min_fused,   0.5f, 0.001f, "default verify_weak_min_fused");
@@ -156,6 +162,11 @@ static void test_overrides(void) {
     "  lex_strong_min_vec: 0.65\n"
     "  sem_strong_min_vec: 0.72\n"
     "  sem_strong_lex_margin: 0.02\n"
+    "  gate: margin\n"
+    "  margin_strong_min: 0.11\n"
+    "  margin_weak_min: 0.08\n"
+    "  margin_lex_weight: 0.4\n"
+    "  margin_select_lex_weight: 0.2\n"
     "  use_fused_gate: true\n"
     "  strong_min_fused: 0.75\n"
     "  weak_min_fused: 0.45\n"
@@ -165,6 +176,7 @@ static void test_overrides(void) {
     "  strong_hit_min_lex: 0.20\n"
     "  min_lex_overlap: 0.08\n"
     "retrieval:\n"
+    "  anchor_weight: 0.25\n"
     "  top_k: 30\n"
     "  rrf_k_const: 50\n"
     "  lexical_weight: 0.25\n"
@@ -239,6 +251,12 @@ static void test_overrides(void) {
   expect_float(cfg.verify_lex_strong_min_vec,    0.65f, 0.001f, "lex_strong_min_vec override");
   expect_float(cfg.verify_sem_strong_min_vec,    0.72f, 0.001f, "sem_strong_min_vec override");
   expect_float(cfg.verify_sem_strong_lex_margin, 0.02f, 0.001f, "sem_strong_lex_margin override");
+  expect_int(cfg.verify_gate_margin, "gate: margin override");
+  expect_float(cfg.verify_margin_strong_min, 0.11f, 0.001f, "margin_strong_min override");
+  expect_float(cfg.verify_margin_weak_min,   0.08f, 0.001f, "margin_weak_min override");
+  expect_float(cfg.verify_margin_lex_weight, 0.4f,  0.001f, "margin_lex_weight override");
+  expect_float(cfg.verify_margin_select_lex, 0.2f,  0.001f, "margin_select_lex_weight override");
+  expect_float(cfg.anchor_weight,            0.25f, 0.001f, "anchor_weight override");
   expect_int(cfg.verify_use_fused_gate, "use_fused_gate override");
   expect_float(cfg.verify_strong_min_fused, 0.75f, 0.001f, "strong_min_fused override");
   expect_float(cfg.verify_weak_min_fused,   0.45f, 0.001f, "weak_min_fused override");
@@ -355,7 +373,29 @@ static void test_double_free_safe(void) {
   printf("ok double free safe\n");
 }
 
+static void test_embedding_options(void) {
+  const char *path = "test_embed_options.yaml";
+  mg_config_t cfg;
+  write_config(path, "embedding:\n  backend: auto\n  cache_entries: 0\n"
+                     "  idle_seconds: 45\n  batch_size: 4\n  lazy: true\n");
+  expect_int(mg_config_load(path, &cfg) == MG_OK, "local provider config");
+  expect_int(!strcmp(cfg.embed_backend, "auto") && cfg.embed_cache_entries == 0 &&
+             cfg.embed_idle_seconds == 45 && cfg.embed_batch_size == 4 &&
+             cfg.embed_lazy, "embedding options");
+  mg_config_free(&cfg);
+  const char *invalid[] = {"backend: remote", "batch_size: 0", "batch_size: 9",
+                           "idle_seconds: -1", "cache_entries: 1025", "lazy: maybe"};
+  for (size_t i = 0; i < sizeof(invalid)/sizeof(*invalid); ++i) {
+    char yaml[100];
+    snprintf(yaml, sizeof(yaml), "embedding:\n  %s\n", invalid[i]);
+    write_config(path, yaml);
+    expect_int(mg_config_load(path, &cfg) == MG_ERR_CONFIG, invalid[i]);
+  }
+  remove(path);
+}
+
 int main(void) {
+  test_embedding_options();
   test_missing_file();
   test_null_args();
   test_defaults();

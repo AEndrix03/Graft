@@ -28,7 +28,7 @@ The C surface is in [`include/graft/embed.h`](../../include/graft/embed.h); the 
 Why BGE-M3:
 
 - **Multilingual out of the box** — the same vector space across English, Italian, Spanish, German, Chinese, etc. The unit tests include cross-lingual queries.
-- **Small and fast on CPU** — under 100 ms per query on a modern laptop with 4 threads. Q8_0 keeps the on-disk and in-memory footprint manageable.
+- **Small and fast on CPU** — Q8_0 keeps the on-disk and in-memory footprint manageable.
 - **Stable cosine geometry** — the score distribution is consistent across sentence lengths, which makes the threshold-based gating in `mg_verify_score` predictable.
 - **Permissive licence** (MIT) on the model itself; the GGUF re-release at `lm-kit/bge-m3-gguf` is also redistributable.
 
@@ -67,9 +67,9 @@ embedding:
 | Key | Effect |
 | --- | ------ |
 | `model_path` | Where to load the GGUF from. The Homebrew formula rewrites this to the Cellar location at install time. |
-| `threads` | OpenMP-style CPU pool used by llama.cpp. **More threads is not always faster** — graft's per-call workload is small. 4 is a strong default for laptops. Go up to your physical-core count if you're running concurrent clients (e.g. an integration on top of `/v1/match`). |
-| `ctx_size` | Context window the embedding model is configured with. BGE-M3 honours up to ~8 K tokens; oversized titles are truncated by the tokenizer. |
-| `hardware_accel` | Offload all layers to GPU. **Requires** llama.cpp to have been built with `-DGGML_CUDA=ON` or `-DGGML_HIP=ON`. See "GPU builds" below. |
+| `threads` | OpenMP-style CPU pool used by llama.cpp. **More threads is not always faster** — graft's per-call workload is small. 4 is a strong default for laptops. Go up to your physical-core count if you're running concurrent clients (e.g. an integration on top of `/v1/match`). A value above the number of CPUs available to the daemon is lowered to that number: extra threads never help, and on macOS they made every call about 40 times slower. |
+| `ctx_size` | Context window the embedding model is configured with. BGE-M3 honours up to ~8 K tokens; inputs exceeding the context return an embedding error. |
+| `hardware_accel` | Offload all layers to GPU. Requires a GPU-enabled build. See "Local providers" below. |
 
 ## CPU performance baseline
 
@@ -84,26 +84,67 @@ Measured on a 2024 laptop (M2 Pro, macOS) with the default config:
 
 The whole `query` round-trip — embed + vector top-1 + verify + write JSON — comes in at **30–80 ms** warm.
 
-## GPU builds
+## Local providers
 
-The installer builds with GPU support when you pass `GRAFT_GPU=cuda` or `GRAFT_GPU=hip`. Internally that's `cmake -DGGML_CUDA=ON` or `-DGGML_HIP=ON` on the llama.cpp subbuild.
-
-Once built with GPU support:
+All inference runs on this computer. Use the same GGUF across providers.
+Changing the hardware can slightly change floating-point results, especially
+near a ranking threshold. Keep the existing model, tokenizer and mean pooling
+when using an existing store.
 
 ```yaml
 embedding:
-  hardware_accel: true
+  model_path: "./models/bge-m3.gguf"
+  backend: auto
+  threads: 4
+  ctx_size: 8192
+  instances: 1
+  cache_entries: 64
+  lazy: true
+  idle_seconds: 900
+  batch_size: 1
+  fallback_lexical: false
 ```
 
-What you get:
+| Setting | Behaviour |
+|---|---|
+| `backend` | `cpu` forces CPU, `gpu` requires a GPU, `auto` tries a GPU then retries model initialization on CPU. Omit to keep the legacy `hardware_accel` setting. |
+| `disabled` as backend | Opens no embedding model. Query returns MISS with lexical candidates, retrieve uses words and exact anchors, explore starts from text matches. Existing graph data stays intact. Insert and classify require an embedding provider. Other operations such as maintenance can still modify the store. |
+| `lazy` | Delay loading until the first uncached request. Default false. With lazy loading, a missing model or unavailable GPU surfaces on first use. |
+| `idle_seconds` | Unload the local model after this many seconds without inference (0–86400, default 0 disables unloading). Cache hits do not extend residency. |
+| `cache_entries` | 0–1024, default 64. One daemon-local LRU keyed by BLAKE3 of the exact input. Each entry holds a digest and a normalized vector, about 4 KiB total. Entries survive idle unloading and disappear at exit. Concurrent identical requests share successful work. Zero disables both caching and coalescing. |
+| `batch_size` | 1–8, default 1. Above 1 requires one instance. Group distinct requests already waiting behind a running inference. Sequences have separate positions and pooling. Oversized groups run individually. No deliberate delay for single requests. |
+| `fallback_lexical` | Opt into text search on embedding failures. Results include `mode: lexical` in the retrieval or exploration map. Writes never store placeholder vectors. |
 
-- **Cold start dominated by the GPU copy** of the model weights — adds ~600 MB of VRAM consumption.
-- **Per-embedding latency drops to single-digit ms** on consumer GPUs.
-- **Concurrent throughput scales** beyond what CPU can sustain — useful when graft is the L2/L3 layer behind a busy L1 Redis (see [`microservices/`](../microservices/)).
+### Diagnostics
 
-What you do not get:
+- `graft embedding providers` lists the local devices visible to the sibling daemon executable.
+- `graft status --resources` reads the running daemon's stats, including the selected backend, residency, cache hits, misses, model loads, batches and failures. It does not start a daemon.
+- `graft benchmark embedding` starts a separate process using the resolved config. Set `GRAFT_CONFIG` to an absolute path for controlled comparisons. It opens no database. Output is JSON Lines. Startup includes the warm-up. The two samples each time 12 synthetic prompts, first distinct and then repeated. Compare CPU time per request as well as elapsed time. Windows also reports process CPU cycles and working set. Short runs can be below the CPU timer resolution. The repeat pass needs at least 12 cache slots for a fully warm cache.
 
-- **No silent fallback.** The daemon refuses to start with `hardware_accel: true` on a CPU-only build, and refuses to start if CUDA / HIP backend init fails at runtime. The error in the daemon log explicitly tells you to rebuild with the right flag. Silent fallback hides regressions that are very expensive to debug later.
+### Vulkan on Windows
+
+Use a Vulkan-capable driver and a MinGW64 toolchain with glslc, Vulkan
+headers and loader, and SPIRV-Headers. For an isolated build from the repo
+root in PowerShell, with the other Graft build dependencies on PATH:
+
+```powershell
+cmake -S third_party/llama.cpp -B build/llama-vk -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_VULKAN=ON -DGGML_OPENMP=OFF -DGGML_NATIVE=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_TESTS=OFF
+cmake --build build/llama-vk --target llama -j 6
+cmake -S . -B build/gpu-eval -G Ninja -DCMAKE_BUILD_TYPE=Release -DGRAFT_STATIC_VULKAN=ON "-DGRAFT_LLAMA_BUILD=$PWD/build/llama-vk"
+cmake --build build/gpu-eval --target graft graftd test_embed_runtime -j 4
+build/gpu-eval/graft.exe embedding providers
+```
+
+Use a dedicated config with `backend: gpu` for the first benchmark to catch
+driver issues. Set `GRAFT_TEST_MODEL` to the GGUF path and `GRAFT_TEST_GPU=1`
+for the runtime and provider tests. A CPU-only build can use `auto` but will
+run on CPU. A plain release binary does not acquire Vulkan support from a
+configuration change alone.
+
+The shared-library source build also accepts `GRAFT_GPU=vulkan`, `cuda` or
+`hip` with the corresponding toolchain. Use a fresh llama.cpp build directory
+when changing backend. Startup and inference time depend on the driver,
+model, context and workload. The first run may compile shaders.
 
 ### Backend lifecycle
 

@@ -1,4 +1,5 @@
 #include "graft/storage.h"
+#include "graft/recall.h"
 #include "internal.h"
 
 #include <sqlite3.h>
@@ -26,6 +27,7 @@ extern const char *mg_storage_migration_v2_sql(void);
 extern const char *mg_storage_migration_v3_sql(void);
 extern const char *mg_storage_schema_v4_sql(void);
 extern const char *mg_storage_schema_v5_sql(void);
+extern const char *mg_storage_schema_v6_sql(void);
 
 /* The daemon runs one thread per connection and every worker shares this
  * handle. SQLITE_OPEN_FULLMUTEX only serializes single API calls: a
@@ -406,11 +408,21 @@ static mg_err_t storage_apply_schema_unlocked(mg_storage_t *s) {
   if (err != MG_OK) {
     return err;
   }
+  err = exec_sql(s->db, mg_storage_schema_v6_sql());
+  if (err != MG_OK) {
+    return err;
+  }
   err = create_vec_table(s->db);
   if (err != MG_OK) {
     return err;
   }
-  return mg_storage_prune_expired(s, NULL);
+  err = mg_storage_prune_expired(s, NULL);
+  if (err != MG_OK) {
+    return err;
+  }
+  /* Index the anchors of notes written by an older build (first open after
+   * an upgrade), or re-index everything when the rules changed. */
+  return mg_storage_anchors_sync(s, NULL);
 }
 
 static mg_err_t storage_prune_expired_unlocked(mg_storage_t *s, int64_t *out_deleted) {

@@ -1,5 +1,5 @@
 {
-  "description": "Graft zero-touch hooks: a housekeeping hint at session start, and a STRONG memory match injected as context on each prompt. Both run the graft binary, never start the daemon and stay silent when anything is missing. Opt out with GRAFT_HOOKS=0 (both) or GRAFT_HOOK_PROMPT=0 (per-prompt lookup only).",
+  "description": "Graft zero-touch hooks: a housekeeping hint at session start; a memory match injected on each prompt (the note for a STRONG match, one title line for a WEAK one); the titles of the notes linked to a file when it is read or edited, and to an error when a command fails; a reminder to save when a file with no note is worked on again or a failing command gets fixed. All run the graft binary, never start the daemon, never block a tool call and stay silent when there is nothing to say. Opt out with GRAFT_HOOKS=0 (all), GRAFT_HOOK_PROMPT=0 (per-prompt lookup) or GRAFT_HOOK_TOOL=0 (tool hooks).",
   "hooks": {
     "SessionStart": [
       {
@@ -19,6 +19,42 @@
           {
             "type": "command",
             "command": "graft hook prompt; exit 0",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Read|Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "graft hook tool; exit 0",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "graft hook tool; exit 0",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "graft hook tool; exit 0",
             "timeout": 5
           }
         ]

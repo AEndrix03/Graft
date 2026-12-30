@@ -21,11 +21,15 @@ perdita di dati o azioni irreversibili non decidibili dal contesto.
 | Evento | Comando | Cosa fa |
 | ------ | ------- | ------- |
 | `SessionStart` | `graft hook session-start` | Se c'e' manutenzione da fare nel progetto, inietta una riga `graft:` con i passi di `graft status`. Altrimenti niente. |
-| `UserPromptSubmit` | `graft hook prompt` | `graft query` sul prompt; solo su un hit `STRONG` inietta la nota (id, titolo, inizio del corpo). |
+| `UserPromptSubmit` | `graft hook prompt` | `graft query` sull'inizio del prompt; su un hit `STRONG` inietta la nota (id, titolo, inizio del corpo), su un `WEAK` una riga con id e titolo. |
+| `PreToolUse` (`Read`, `Edit`, `Write`, `MultiEdit`, `NotebookEdit`) | `graft hook tool` | Cerca per chiave esatta le note che citano il file (`graft about --file`, nessun embedding) e ne inietta i titoli, una volta per sessione. Una modifica a un file senza note viene contata in `graft gaps`; dalla seconda volta, un promemoria a salvare quello che il lavoro fa emergere. |
+| `PostToolUseFailure` (`Bash`) | `graft hook tool` | Inietta i titoli delle note che citano un file, un simbolo o un codice d'errore presenti nel messaggio d'errore. |
+| `PostToolUse` (`Bash`) | `graft hook tool` | Quando un comando fallito prima nella sessione ora funziona, un promemoria a salvare causa e fix. |
 
-Non avviano mai il daemon, sono silenziosi ed escono 0 su qualunque errore (graft
+Non avviano mai il daemon, non bloccano ne' modificano una tool call, sono silenziosi ed escono 0 su qualunque errore (graft
 assente, daemon spento, binario vecchio), timeout 5 s. Opt-out: `GRAFT_HOOKS=0`
-(entrambi) o `GRAFT_HOOK_PROMPT=0` (solo il lookup per prompt), nell'ambiente o in
+(tutti), `GRAFT_HOOK_PROMPT=0` (solo il lookup per prompt) o `GRAFT_HOOK_TOOL=0`
+(solo gli hook sulle tool call), nell'ambiente o in
 `settings.json` → `env`. `graft setup` (senza plugin) non installa hook.
 
 ## Skill

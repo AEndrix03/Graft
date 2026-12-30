@@ -11,6 +11,33 @@ to `## [x.y.z] - YYYY-MM-DD` and becomes the body of the GitHub Release.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-31
+
+Memory that comes to the agent: notes are found by the file being opened and the error just raised, with no search, and graft keeps count of the places where it had nothing to say. The embedding provider can be chosen in the config, and `brew install` works again on macOS when `ccache` is installed.
+
+### Added
+
+- **Local embedding providers.** Choose CPU, GPU, automatic local selection or lexical search without a model. Vulkan builds support compatible AMD GPUs. Repeated inputs share a bounded cache. Lazy loading, idle unloading and batching are configurable. Compare builds with `graft benchmark embedding` and inspect live counters with `graft status --resources`.
+
+- **Recall by exact name.** Every note is indexed by the names it contains: file paths, identifiers, `--flags`, error codes, words in backticks. `graft about <key>`, `graft about --file <path>` and `graft about --text "<error>"` return the notes that name exactly that, with no embedding (about 30 ms). Existing notes are indexed at the first start; nothing is rewritten.
+- **Claude Code tool hooks** (`graft hook tool`). When the agent reads or edits a file, the titles of the notes about that file are put in its context, once per session. When a Bash command fails, the titles of the notes that mention the error. Titles only, no body. Opt out with `GRAFT_HOOK_TOOL=0`.
+- **Gap ledger.** An edit of a file no note covers is counted. `graft gaps` lists these places, most missed first; a gap closes by itself when a note covers it, `graft gaps dismiss <key>` drops one. From the second miss on, the hook reminds the agent to save what the work turns up, and when a command that failed earlier in the session works again it reminds the agent to save the cause and the fix.
+- **Margin gate for `query`** (opt-in, `verification.gate: margin`). The hit level comes from how far the best candidate stands out from the others, not from an absolute cosine. On a real 1,400-note graph: precision of a STRONG hit 0.75 → 0.88, confident answers to unanswerable questions 75% → 30%, at the cost of some right STRONG hits becoming WEAK (73% → 65% + 7%). No extra model call. The default gate is unchanged.
+- `retrieve` adds a fourth ranked list: notes that name a file, symbol, flag or error code the query names (`retrieval.anchor_weight`, default `0.5`). Queries that name nothing are unaffected.
+- `/memoryze` and the `graft` skill gain a **second pass**: after saving what was asked, the agent checks what else a later session would have to rediscover (dead ends, causes found the slow way, measured numbers, open questions, files in `graft gaps`), saves up to three more notes and reports what it added and what it left out.
+
+### Changed
+
+- The prompt hook sends the opening of the prompt as the query (up to 400 bytes, cut at a sentence end) instead of the first 1000 bytes: a long prompt took about 0.7 s to embed and averaged several topics into one vector.
+- The prompt hook injects one line (id and title) for a `WEAK` hit. It used to inject nothing.
+- Notes inserted from inside a git repository remember their project, so lookups by name from the same project rank them first.
+
+### Fixed
+
+- Searches and inserts are no longer about 40 times slower on macOS with fewer than 4 CPUs, such as virtual machines and CI runners (1.4 s → 0.04 s per embedding on 3 CPUs). `embedding.threads` (default `4`) is now lowered to the number of CPUs available to `graftd` on every platform, also when `config.yaml` sets a higher value; the daemon log says so. Machines with enough CPUs keep the configured value.
+- Homebrew: building from source no longer fails with `ccache: command not found` when `ccache` is installed ([#30](https://github.com/AEndrix03/Graft/issues/30)).
+- Homebrew: the formula builds the same llama.cpp as every other install (b12374). It had stayed on b9037, so brew installs of 0.3.1, the Linux bottle included, did not get the fix for the memory kept after long inputs ([#28](https://github.com/AEndrix03/Graft/issues/28)). CI and the release now fail when a formula pin and its submodule differ.
+
 ## [0.3.1] - 2026-11-14
 
 `graftd` stays small: no more thread pile-up per request, and long notes no longer leave gigabytes of RAM behind.
@@ -178,7 +205,8 @@ Each adapter ships **skills** (when to search, when to save) and, where the harn
 - Glossary in `docs/concepts.md`, use cases in `docs/use-cases.md`.
 - Contributor guide in `CONTRIBUTING.md` with commit-msg policy (Conventional Commits, English ASCII subject ≤ 70 chars).
 
-[Unreleased]: https://github.com/AEndrix03/Graft/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/AEndrix03/Graft/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/AEndrix03/Graft/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/AEndrix03/Graft/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/AEndrix03/Graft/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/AEndrix03/Graft/compare/v0.1.1...v0.2.0

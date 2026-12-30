@@ -48,6 +48,8 @@ mg_err_t mg_wire_op_from_string(const char *s, mg_op_t *out) {
     if (!strcmp(s, "maintain_resolve"))    { *out = MG_OP_MAINTAIN_RESOLVE;    return MG_OK; }
     if (!strcmp(s, "maintain_log"))        { *out = MG_OP_MAINTAIN_LOG;        return MG_OK; }
     if (!strcmp(s, "maintain_status"))     { *out = MG_OP_MAINTAIN_STATUS;     return MG_OK; }
+    if (!strcmp(s, "about"))       { *out = MG_OP_ABOUT;       return MG_OK; }
+    if (!strcmp(s, "gaps"))        { *out = MG_OP_GAPS;        return MG_OK; }
     return MG_ERR_INVALID_ARG;
 }
 
@@ -71,6 +73,8 @@ const char *mg_wire_op_to_string(mg_op_t op) {
         case MG_OP_MAINTAIN_RESOLVE:    return "maintain_resolve";
         case MG_OP_MAINTAIN_LOG:        return "maintain_log";
         case MG_OP_MAINTAIN_STATUS:     return "maintain_status";
+        case MG_OP_ABOUT:       return "about";
+        case MG_OP_GAPS:        return "gaps";
     }
     return NULL;
 }

@@ -15,7 +15,7 @@ That file holds:
 
 Backups: `cp graft.db dest/`. Migration to a new machine: `graft profile export work --path work.graftprofile` and `graft profile import --name work --file work.graftprofile`. The file **is** a regular SQLite DB — you can open it in `sqlite3` and inspect it.
 
-## Schema (current — v5)
+## Schema (current — v6)
 
 ```sql
 CREATE TABLE nodes (
@@ -137,6 +137,35 @@ CREATE TABLE maintenance_log (           -- audit trail, never pruned
 
 One source supports any number of nodes and a node may cite any number of sources. The fingerprint that matters for freshness is the **link's**: two nodes derived from different versions of the same file each remember their own, so `graft sources diff` can tell which of them is stale. The source row keeps the newest observation for reference. `project` is the normalized `origin` remote of the repository (`github.com/Owner/Repo`) or, without one, the absolute project root, so a profile shared across repositories never confuses two `README.md` files (see [CLI → insert](../cli/README.md#insert)). No source content is stored, only its fingerprint.
 
+Context recall (v6) adds three small tables:
+
+```sql
+CREATE TABLE node_anchors (              -- exact keys found in a note's title and body
+  node_id BLOB NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+  anchor  TEXT NOT NULL,                 -- lowercase: a path, file name, identifier, --flag, error code
+  PRIMARY KEY (node_id, anchor)
+) WITHOUT ROWID;
+CREATE INDEX idx_anchor ON node_anchors(anchor);
+
+CREATE TABLE node_scope (                -- the project a note was written in
+  node_id BLOB PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
+  project TEXT NOT NULL
+);
+CREATE INDEX idx_scope_project ON node_scope(project);
+
+CREATE TABLE gaps (                      -- lookups by name that found no note
+  project  TEXT NOT NULL,
+  kind     TEXT NOT NULL,                -- file | symbol
+  key      TEXT NOT NULL,
+  misses   INTEGER NOT NULL,
+  first_ts INTEGER NOT NULL,
+  last_ts  INTEGER NOT NULL,
+  PRIMARY KEY (project, kind, key)
+);
+```
+
+`node_anchors` is derived data: it is rebuilt from `nodes` whenever the extraction rules change (`MG_ANCHOR_RULES_VERSION`), and extended on open and after every insert for the notes above the stored watermark (`maintenance_meta` keys `anchors_rules`, `anchors_rowid`). Deleting the three tables loses only the gap counts.
+
 Plus two virtual tables managed by `sqlite-vec` for the embedding side (`node_vec` storing one 1024-dim row per node, and an internal staging table during top-k).
 
 ### PRAGMAs the daemon sets on open
@@ -156,6 +185,8 @@ Schema version is detected at open time, in `src/storage/schema.c`:
 - **v3** added `origin` (local vs. remote-mirrored) and an index on it. Powers profile sync.
 - **v4** added the `sources` / `node_sources` provenance tables. Purely additive (`CREATE TABLE IF NOT EXISTS`, `mg_storage_schema_v4_sql`), so it runs online on every open with no table rebuild; an older DB just gains two empty tables and its nodes stay valid without provenance.
 - **v5** added the maintenance tables and `idx_nodes_created` (`mg_storage_schema_v5_sql`), additive the same way. State `3` (retired) is new; an older binary treats a retired node like any non-superseded one, so downgrading after retiring nodes makes them searchable again.
+
+- **v6** added `node_anchors`, `node_scope` and `gaps` (`mg_storage_schema_v6_sql`), additive the same way. The first open indexes the anchors of every existing note (about 10,000 rows for 1,300 notes); nothing in the existing tables changes, and an older binary ignores the new ones.
 
 If you see a schema-related error on first open after a pull, it usually means the daemon was running mid-update: stop it (`pkill graftd` or close the CLI shell), and re-run `graft stats`.
 

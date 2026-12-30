@@ -46,6 +46,8 @@ void mg_config_defaults(mg_config_t *cfg) {
   cfg->embed_threads = 4;
   cfg->embed_ctx_size = 8192;
   cfg->embed_instances = 1;
+  cfg->embed_cache_entries = 64;
+  cfg->embed_batch_size = 1;
   cfg->hardware_accel = false;
   cfg->cross_encoder_enabled = false;
   cfg->cross_encoder_model_path = NULL;
@@ -61,10 +63,16 @@ void mg_config_defaults(mg_config_t *cfg) {
   cfg->verify_use_fused_gate = false;
   cfg->verify_strong_min_fused = 0.7f;
   cfg->verify_weak_min_fused = 0.5f;
+  cfg->verify_gate_margin = false;
+  cfg->verify_margin_strong_min = 0.093f;
+  cfg->verify_margin_weak_min = 0.069f;
+  cfg->verify_margin_lex_weight = 0.5f;
+  cfg->verify_margin_select_lex = 0.3f;
   cfg->retrieve_top_k = 25;
   cfg->rrf_k_const = 60;
   cfg->lexical_weight = 0.1f;
   cfg->query_fallback_top_k = 5;
+  cfg->anchor_weight = 0.5f;
   cfg->rerank_enabled = false;
   cfg->rerank_top_k = 25;
   cfg->rerank_w_vec = 0.30f;
@@ -204,6 +212,34 @@ static mg_err_t mg_config_apply(mg_config_t *cfg,
     if (strcmp(key, "instances") == 0 && mg_parse_int(value, &cfg->embed_instances)) {
       return MG_OK;
     }
+    if (!strcmp(key, "cache_entries")) {
+      int n;
+      if (!mg_parse_int(value, &n) || n < 0 || n > 1024) return MG_ERR_CONFIG;
+      cfg->embed_cache_entries = n;
+      return MG_OK;
+    }
+    if (!strcmp(key, "idle_seconds")) {
+      int n;
+      if (!mg_parse_int(value, &n) || n < 0 || n > 86400) return MG_ERR_CONFIG;
+      cfg->embed_idle_seconds = n;
+      return MG_OK;
+    }
+    if (!strcmp(key, "batch_size")) {
+      int n;
+      if (!mg_parse_int(value, &n) || n < 1 || n > 8) return MG_ERR_CONFIG;
+      cfg->embed_batch_size = n;
+      return MG_OK;
+    }
+    if (!strcmp(key, "lazy"))
+      return mg_parse_bool(value, &cfg->embed_lazy) ? MG_OK : MG_ERR_CONFIG;
+    if (!strcmp(key, "fallback_lexical"))
+      return mg_parse_bool(value, &cfg->embed_fallback_lexical) ? MG_OK : MG_ERR_CONFIG;
+    if (!strcmp(key, "backend")) {
+      if (strcmp(value, "cpu") && strcmp(value, "gpu") && strcmp(value, "auto") &&
+          strcmp(value, "disabled")) return MG_ERR_CONFIG;
+      strcpy(cfg->embed_backend, value);
+      return MG_OK;
+    }
     if (strcmp(key, "hardware_accel") == 0 && mg_parse_bool(value, &b)) {
       cfg->hardware_accel = b;
       return MG_OK;
@@ -232,6 +268,15 @@ static mg_err_t mg_config_apply(mg_config_t *cfg,
     }
     if (strcmp(key, "strong_min_fused") == 0 && mg_parse_float(value, &cfg->verify_strong_min_fused)) return MG_OK;
     if (strcmp(key, "weak_min_fused") == 0 && mg_parse_float(value, &cfg->verify_weak_min_fused)) return MG_OK;
+    if (strcmp(key, "gate") == 0) {
+      /* legacy: absolute thresholds (default). margin: see docs/retrieval. */
+      if (strstr(value, "margin")) { cfg->verify_gate_margin = true; return MG_OK; }
+      if (strstr(value, "legacy")) { cfg->verify_gate_margin = false; return MG_OK; }
+    }
+    if (strcmp(key, "margin_strong_min") == 0 && mg_parse_float(value, &cfg->verify_margin_strong_min)) return MG_OK;
+    if (strcmp(key, "margin_weak_min") == 0 && mg_parse_float(value, &cfg->verify_margin_weak_min)) return MG_OK;
+    if (strcmp(key, "margin_lex_weight") == 0 && mg_parse_float(value, &cfg->verify_margin_lex_weight)) return MG_OK;
+    if (strcmp(key, "margin_select_lex_weight") == 0 && mg_parse_float(value, &cfg->verify_margin_select_lex)) return MG_OK;
   } else if (strcmp(section, "cache") == 0) {
     if (strcmp(key, "strong_hit_min_ce") == 0 && mg_parse_float(value, &cfg->strong_hit_min_ce)) return MG_OK;
     if (strcmp(key, "strong_hit_min_lex") == 0 && mg_parse_float(value, &cfg->strong_hit_min_lex)) return MG_OK;
@@ -242,6 +287,7 @@ static mg_err_t mg_config_apply(mg_config_t *cfg,
     if (strcmp(key, "rrf_k_const") == 0 && mg_parse_int(value, &cfg->rrf_k_const)) return MG_OK;
     if (strcmp(key, "lexical_weight") == 0 && mg_parse_float(value, &cfg->lexical_weight)) return MG_OK;
     if (strcmp(key, "query_fallback_top_k") == 0 && mg_parse_int(value, &cfg->query_fallback_top_k)) return MG_OK;
+    if (strcmp(key, "anchor_weight") == 0 && mg_parse_float(value, &cfg->anchor_weight)) return MG_OK;
   } else if (strcmp(section, "rerank") == 0) {
     if (strcmp(key, "enabled") == 0 && mg_parse_bool(value, &b)) {
       cfg->rerank_enabled = b;

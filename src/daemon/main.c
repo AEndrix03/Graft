@@ -141,15 +141,19 @@ static void *handle_client(void *vp) {
 }
 
 int main(int argc, char **argv) {
+    bool benchmark = false;
     const char *config_path = "./config.example.yaml";
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--config") && i + 1 < argc) {
+        if (!strcmp(argv[i], "--embedding-providers")) return mg_embedding_providers();
+        if (!strcmp(argv[i], "--benchmark-embedding")) {
+            benchmark = true;
+        } else if (!strcmp(argv[i], "--config") && i + 1 < argc) {
             config_path = argv[++i];
         } else if (!strcmp(argv[i], "--foreground")) {
             /* default; flag accepted for forward-compat */
         } else if (!strcmp(argv[i], "--help") || !strcmp(argv[i], "-h")) {
             fprintf(stderr,
-                "usage: graftd [--config PATH] [--foreground]\n");
+                "usage: graftd [--config PATH] [--foreground] [--benchmark-embedding|--embedding-providers]\n");
             return 0;
         } else {
             fprintf(stderr, "unknown flag: %s\n", argv[i]);
@@ -163,6 +167,11 @@ int main(int argc, char **argv) {
         fprintf(stderr, "config load failed: %s (path=%s)\n",
                 mg_strerror(err), config_path);
         return 1;
+    }
+    if (benchmark) {
+        int rc = mg_benchmark_embedding(&cfg);
+        mg_config_free(&cfg);
+        return rc;
     }
     apply_env_overrides(&cfg);
     ensure_parent_dir(cfg.db_path);
@@ -186,9 +195,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "schema apply failed: %s\n", mg_strerror(err));
         goto cleanup;
     }
-    err = mg_embed_init(cfg.embed_model_path, cfg.embed_threads,
-                         cfg.embed_ctx_size, cfg.hardware_accel,
-                         cfg.embed_instances, &embed);
+    err = mg_embed_open(&cfg, &embed);
     if (err != MG_OK) {
         fprintf(stderr, "embed init failed: %s\n", mg_strerror(err));
         goto cleanup;
@@ -241,6 +248,7 @@ int main(int argc, char **argv) {
     while (!g_shutdown) {
         int ready = mg_daemon_socket_poll(g_listen_fd, 200);  /* re-check g_shutdown every 200 ms */
         if (ready < 0) break;
+        mg_embed_trim(embed);
         if (ready == 0) continue;
         int cfd = mg_daemon_socket_accept(g_listen_fd);
         if (cfd < 0) continue;
