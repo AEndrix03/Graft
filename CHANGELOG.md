@@ -11,6 +11,10 @@ to `## [x.y.z] - YYYY-MM-DD` and becomes the body of the GitHub Release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Homebrew on Linux: `brew install graft` no longer fails with a 404 on the prebuilt package. The release published it under a different name from the one `brew` downloads. 0.3.2 and earlier still need `brew install --build-from-source`.
+
 ## [0.3.2] - 2026-12-31
 
 Memory that comes to the agent: notes are found by the file being opened and the error just raised, with no search, and graft keeps count of the places where it had nothing to say. The embedding provider can be chosen in the config, and `brew install` works again on macOS when `ccache` is installed.

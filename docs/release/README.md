@@ -50,7 +50,7 @@ The workflow then runs end-to-end. Each stage is a hard gate — if any fails, n
 | `prep`     | Validates `VERSION` is strict `x.y.z` and that `CHANGELOG.md` has a dated `## [x.y.z] - YYYY-MM-DD` section; refuses to start if another release run is already in progress (auto-cancels itself to prevent overlap). |
 | `test`     | Builds with `GRAFT_BUILD_TESTS=ON` and runs `ctest`. Bails out on the first failure. |
 | `tarball`  | Builds the Linux x86_64 release artifact via `scripts/package-release.sh`. |
-| `bottle`   | Builds the Homebrew bottle for `x86_64_linux` via `brew install --build-bottle`. |
+| `bottle`   | Builds the Homebrew bottle for `x86_64_linux` via `brew install --build-bottle`, then gives it the name `brew` downloads (`scripts/stage-bottles.py`; `publish` checks it again before tagging). |
 | `scoop`    | Builds the Windows x86_64 zip layout under MSYS2/MinGW64. |
 | `publish`  | Downloads all artifacts, generates `SHA256SUMS` + SPDX SBOM, signs everything with keyless Sigstore/cosign, attests build provenance, creates the `v<VERSION>` tag, opens the GitHub Release with this version's `CHANGELOG.md` section as the notes body, and patches `Formula/graft.rb` + `bucket/graft.json` on `master` in a single `[skip ci]` commit. |
 

@@ -255,6 +255,8 @@ jobs:
           brew bottle --no-rebuild --json --root-url="${ROOT_URL}" local/staging/graft
           mkdir -p out
           mv ./*.bottle.* out/
+          # brew writes graft--X but downloads graft-X: publish the latter.
+          python3 scripts/stage-bottles.py out "${VERSION}"
       - uses: actions/upload-artifact@v4
         with:
           name: bottle-x86_64_linux
@@ -442,6 +444,8 @@ jobs:
           # scoop zip
           cp dist/graft-windows-x86_64.zip release-assets/
           ls -la release-assets/
+          # Last gate before the tag: the formula must find its bottle.
+          python3 scripts/stage-bottles.py --check release-assets "${VERSION}"
 
       - name: Compute scoop metadata
         id: scoopmeta
