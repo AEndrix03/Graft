@@ -214,35 +214,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import os, re, pathlib
-          path = pathlib.Path("Formula/graft.rb")
-          t = path.read_text()
-          version = os.environ["VERSION"]
-          src_tarball = os.environ["SRC_TARBALL"]
-          src_sha = os.environ["SRC_SHA"]
-          t = re.sub(r"\n  livecheck do\n.*?  end\n", "\n", t, count=1, flags=re.S)
-          # The formula on master carries the previous release's stable
-          # section and bottle (written by `publish`); drop them like
-          # `publish` does, or brew builds the previous source tarball.
-          t = re.sub(r"\n  bottle do\n.*?  end\n",    "\n", t, count=1, flags=re.S)
-          t = re.sub(r'^  url\s+"[^"]+"\n',           "",   t, count=1, flags=re.M)
-          t = re.sub(r'^  sha256\s+"[0-9a-f]+"\n',    "",   t, count=1, flags=re.M)
-          t = re.sub(r'^  version\s+"[^"]+"\n',       "",   t, count=1, flags=re.M)
-          head_match = re.search(r"^  head .*$", t, flags=re.M)
-          head_line = head_match.group(0) if head_match else None
-          if head_line:
-              t = re.sub(r"^  head .*\n", "", t, count=1, flags=re.M)
-          stable = (
-              f'  url "file://{src_tarball}"\n'
-              f'  sha256 "{src_sha}"\n'
-              f'  version "{version}"\n'
-          )
-          t = re.sub(r'(^  homepage\s+"[^"]+"\n)', rf"\g<1>{stable}", t, count=1, flags=re.M)
-          if head_line:
-              t = re.sub(r'(^  license\s+"[^"]+"\n)', rf"\g<1>{head_line}\n", t, count=1, flags=re.M)
-          path.write_text(t)
-          PY
+          python3 scripts/patch-formula.py Formula/graft.rb --version "$VERSION" \
+            --url "file://${SRC_TARBALL}" --sha256 "$SRC_SHA"
       - name: Build and bottle
         shell: bash
         run: |
@@ -267,6 +240,18 @@ jobs:
           name: source-tarball
           path: ${{ steps.src.outputs.tarball }}
           if-no-files-found: error
+
+  # brew users on macOS build from source, on their machine: do it here first.
+  # Linux builds the same formula in `bottle`.
+  brew-macos:
+    name: brew install
+    needs: [prep, test]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/brew.yml
+    with:
+      mode: source
+      os: '["macos-15"]'
 
   scoop:
     name: build scoop zip
@@ -413,7 +398,7 @@ jobs:
 
   publish:
     name: publish github release
-    needs: [prep, tarball, bottle, scoop]
+    needs: [prep, tarball, bottle, brew-macos, scoop]
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.prep.outputs.version }}
@@ -551,57 +536,22 @@ jobs:
           git fetch origin master
           git checkout master
           git pull --rebase origin master
+          # brew and scoop read these files from master from this push on, and
+          # the release branch is merged only later. Start from the released
+          # versions: patching the ones on master would pair the new source
+          # with the previous release's pins and build flags.
+          git checkout "$GITHUB_SHA" -- Formula/graft.rb bucket/graft.json
+          git show "$GITHUB_SHA:scripts/patch-formula.py" > "$RUNNER_TEMP/patch-formula.py"
+          python3 "$RUNNER_TEMP/patch-formula.py" Formula/graft.rb --version "$VERSION" \
+            --url "${ROOT_URL}/${SRC_NAME}" --sha256 "$SRC_SHA" \
+            --bottles dist --root-url "$ROOT_URL"
 
           python3 - <<'PY'
-          import os, re, json, glob, pathlib
+          import json, os, pathlib
 
-          version  = os.environ["VERSION"]
-          root_url = os.environ["ROOT_URL"]
-          src_name = os.environ["SRC_NAME"]
-          src_sha  = os.environ["SRC_SHA"]
-
-          # Formula
-          bottles = []
-          for jp in sorted(glob.glob("dist/*.bottle.json")):
-              data = json.loads(pathlib.Path(jp).read_text())
-              ((_, payload),) = data.items()
-              for os_tag, info in payload["bottle"]["tags"].items():
-                  bottles.append((os_tag, info.get("cellar", ":any"), info["sha256"]))
-          if not bottles:
-              raise SystemExit("no bottle JSON files in dist/")
-          lines = ["  bottle do", f'    root_url "{root_url}"', "    rebuild 0"]
-          for os_tag, cellar, sha in bottles:
-              cellar_lit = cellar if cellar.startswith(":") else f'"{cellar}"'
-              lines.append(f'    sha256 cellar: {cellar_lit}, {os_tag}: "{sha}"')
-          lines.append("  end")
-          new_bottle = "\n".join(lines)
-
-          fp = pathlib.Path("Formula/graft.rb")
-          t = fp.read_text()
-          t = re.sub(r"\n  livecheck do\n.*?  end\n", "\n", t, count=1, flags=re.S)
-          t = re.sub(r"\n  bottle do\n.*?  end\n",    "\n", t, count=1, flags=re.S)
-          t = re.sub(r'^  url\s+"[^"]+"\n',           "",   t, count=1, flags=re.M)
-          t = re.sub(r'^  sha256\s+"[0-9a-f]+"\n',    "",   t, count=1, flags=re.M)
-          t = re.sub(r'^  version\s+"[^"]+"\n',       "",   t, count=1, flags=re.M)
-          head_match = re.search(r"^  head .*$", t, flags=re.M)
-          head_line = head_match.group(0) if head_match else None
-          if head_line:
-              t = re.sub(r"^  head .*\n", "", t, count=1, flags=re.M)
-          stable_block = (
-              f'  url "{root_url}/{src_name}"\n'
-              f'  sha256 "{src_sha}"\n'
-              f'  version "{version}"\n'
-          )
-          t = re.sub(r'(^  homepage\s+"[^"]+"\n)', rf"\g<1>{stable_block}", t, count=1, flags=re.M)
-          if head_line:
-              t = re.sub(r'(^  license\s+"[^"]+"\n)', rf"\g<1>{head_line}\n", t, count=1, flags=re.M)
-          t = re.sub(r"(^  depends_on )", new_bottle + "\n\n\\1", t, count=1, flags=re.M)
-          fp.write_text(t)
-
-          # Scoop manifest
           mp = pathlib.Path("bucket/graft.json")
           data = json.loads(mp.read_text())
-          data["version"] = version
+          data["version"] = os.environ["VERSION"]
           data["url"]     = os.environ["ASSET_URL"]
           data["hash"]    = os.environ["ASSET_SHA"]
           data.pop("notes", None)
@@ -628,3 +578,15 @@ jobs:
             echo "- Scoop zip: graft-windows-x86_64.zip"
             echo "- Formula and bucket manifest patched on master"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # The release is out: install it as a user would. Too late to stop it, but a
+  # broken public install turns this run red instead of waiting for a report.
+  brew-published:
+    name: brew install
+    needs: [prep, publish]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/brew.yml
+    with:
+      mode: published
+      version: ${{ needs.prep.outputs.version }}

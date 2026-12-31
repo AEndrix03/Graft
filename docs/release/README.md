@@ -43,7 +43,7 @@ Releases are triggered by a push to a branch matching `release/**` (e.g. `releas
 Hotfixes follow the same steps from a `hotfix/x.y.z` branch cut from the latest
 tag, pushed as `release/x.y.z` when ready.
 
-The workflow then runs end-to-end. Each stage is a hard gate — if any fails, no tag is created and no release is published.
+The workflow then runs end-to-end. Each stage up to `publish` is a hard gate — if any fails, no tag is created and no release is published.
 
 | Stage | What it does |
 | ----- | ------------ |
@@ -51,8 +51,16 @@ The workflow then runs end-to-end. Each stage is a hard gate — if any fails, n
 | `test`     | Builds with `GRAFT_BUILD_TESTS=ON` and runs `ctest`. Bails out on the first failure. |
 | `tarball`  | Builds the Linux x86_64 release artifact via `scripts/package-release.sh`. |
 | `bottle`   | Builds the Homebrew bottle for `x86_64_linux` via `brew install --build-bottle`, then gives it the name `brew` downloads (`scripts/stage-bottles.py`; `publish` checks it again before tagging). |
+| `brew-macos` | Runs `brew install --build-from-source` of this commit's formula on macOS with `ccache` installed, then `brew test` and the end-to-end suite on the installed binaries ([`brew.yml`](../../.github/workflows/brew.yml), `source` mode). |
 | `scoop`    | Builds the Windows x86_64 zip layout under MSYS2/MinGW64. |
-| `publish`  | Downloads all artifacts, generates `SHA256SUMS` + SPDX SBOM, signs everything with keyless Sigstore/cosign, attests build provenance, creates the `v<VERSION>` tag, opens the GitHub Release with this version's `CHANGELOG.md` section as the notes body, and patches `Formula/graft.rb` + `bucket/graft.json` on `master` in a single `[skip ci]` commit. |
+| `publish`  | Downloads all artifacts, generates `SHA256SUMS` + SPDX SBOM, signs everything with keyless Sigstore/cosign, attests build provenance, creates the `v<VERSION>` tag, opens the GitHub Release with this version's `CHANGELOG.md` section as the notes body, and puts this release's `Formula/graft.rb` + `bucket/graft.json` on `master`, patched with the new URLs and hashes (`scripts/patch-formula.py`), in a single `[skip ci]` commit. |
+| `brew-published` | Installs the release from the public tap on macOS and Linux, as a user would. It cannot stop the release any more: if it fails, users cannot install it, so fix it at once. |
+
+The `brew` workflow also runs on its own: in `source` mode on every push or PR to
+`develop` / `master` that changes what the formula builds or installs, and weekly
+in `published` mode, because Homebrew and its dependencies change too. Intel Macs
+are left out, a build there takes over an hour; try one from the Actions tab with
+`os` set to `["macos-15-intel"]`.
 
 Build caching: `third_party/llama.cpp/build` is cached keyed on the submodule commit SHA, and `ccache` is reused across runs. MSYS2 packages are cached by `setup-msys2`.
 

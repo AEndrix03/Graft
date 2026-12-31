@@ -1,0 +1,138 @@
+name: brew
+
+# Installs graft with Homebrew the way a user does, on the platforms brew users
+# have, with ccache installed (it broke every macOS build of 0.3.1, #30).
+#
+#   source     this commit's formula, built from this commit's source. Runs on
+#              changes and, called by release.yml, before a release is tagged.
+#   published  the public tap, as in docs/Homebrew.md. Runs after a release and
+#              weekly, because Homebrew and its dependencies change too.
+
+on:
+  push:
+    branches: [develop, master]
+    paths: &paths
+      - "Formula/**"
+      - "CMakeLists.txt"
+      - "third_party/**"
+      - ".gitmodules"
+      # Everything the formula compiles or installs. The formula of 0.2.0
+      # failed because a directory it installs had moved.
+      - "src/**"
+      - "include/**"
+      - "plugins/graft/skills/**"
+      - "config.example.yaml"
+      - "scripts/check-formula-pins.sh"
+      - "scripts/patch-formula.py"
+      - ".github/workflows/brew.yml"
+  pull_request:
+    branches: [develop, master]
+    paths: *paths
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+    inputs: &inputs
+      mode:
+        description: "source or published"
+        type: string
+        default: source
+      os:
+        description: "JSON list of runners"
+        type: string
+        default: '["macos-15", "ubuntu-latest"]'
+      version:
+        description: "published: the version the tap must serve (default: any)"
+        type: string
+        default: ""
+  workflow_call:
+    inputs: *inputs
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: ${{ inputs.mode || (github.event_name == 'schedule' && 'published' || 'source') }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os || '["macos-15", "ubuntu-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    # github.workflow is the caller's name when release.yml calls this, so a
+    # release never shares a group with (or gets cancelled by) a normal push.
+    concurrency:
+      group: brew-${{ github.workflow }}-${{ github.ref }}-${{ inputs.mode || github.event_name }}-${{ matrix.os }}
+      cancel-in-progress: ${{ github.workflow == 'brew' }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      MODE: ${{ inputs.mode || (github.event_name == 'schedule' && 'published' || 'source') }}
+      EXPECTED: ${{ inputs.version }}
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: Homebrew/actions/setup-homebrew@main
+      - name: Install ccache
+        run: |
+          brew install ccache
+          "$(brew --prefix)/bin/ccache" --version
+
+      - name: Tap this commit's formula
+        if: env.MODE == 'source'
+        run: |
+          bash scripts/check-formula-pins.sh
+          version="$(tr -d '[:space:]' < VERSION)"
+          src="/tmp/graft-${version}.tar.gz"
+          git archive --format=tar --prefix="graft-${version}/" HEAD | gzip > "$src"
+          brew tap-new local/staging --no-git
+          formula="$(brew --repository local/staging)/Formula/graft.rb"
+          cp Formula/graft.rb "$formula"
+          python3 scripts/patch-formula.py "$formula" --version "$version" \
+            --url "file://$src" --sha256 "$(shasum -a 256 "$src" | awk '{print $1}')"
+          echo "FORMULA=local/staging/graft" >> "$GITHUB_ENV"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Tap the public repository
+        if: env.MODE == 'published'
+        run: |
+          brew tap AEndrix03/graft https://github.com/AEndrix03/Graft.git
+          version="$(sed -n 's/^  version "\(.*\)"$/\1/p' "$(brew --repository aendrix03/graft)/Formula/graft.rb")"
+          echo "the tap serves $version"
+          if [ -n "$EXPECTED" ] && [ "$version" != "$EXPECTED" ]; then
+            echo "::error title=Stale formula::the public tap serves '$version', expected '$EXPECTED'"
+            exit 1
+          fi
+          # Test the published binaries with the tests of their own release.
+          git checkout -q "v$version" -- tests/e2e bench
+          echo "FORMULA=aendrix03/graft/graft" >> "$GITHUB_ENV"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Install graft
+        run: |
+          # No --build-from-source on published: users do not type it either.
+          args=(); [ "$MODE" = published ] || args=(--build-from-source)
+          brew install --verbose ${args[@]+"${args[@]}"} "$FORMULA" > /tmp/install.log 2>&1 \
+            || { tail -n 200 /tmp/install.log; exit 1; }
+          tail -n 40 /tmp/install.log
+
+      - name: Check the version
+        run: |
+          got="$(graft --version)"
+          echo "$got"
+          [ "$got" = "graft $VERSION" ]
+
+      - name: brew test
+        run: brew test --verbose "$FORMULA"
+
+      - name: End to end on the installed binaries
+        run: |
+          prefix="$(brew --prefix graft)"
+          export GRAFT_TEST_MODEL="$prefix/share/graft/models/bge-m3.gguf"
+          python3 tests/e2e/test_providers.py "$prefix/bin/graft"
+          python3 tests/e2e/test_e2e.py --graft "$prefix/bin/graft"
